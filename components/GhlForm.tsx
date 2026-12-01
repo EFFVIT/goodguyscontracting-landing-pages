@@ -94,26 +94,36 @@ function appendFormEmbed(attempt: number) {
 // Only touches iframes still sitting at their initial inline height, so a form
 // that resized normally is never given dead whitespace.
 //
-// That is what the comment above has always said and it is not what the code
-// did. `initial` was read and then never used: the predicate was a bare
-// `now < FORM_EMBED_FALLBACK_H`, true of every form shorter than 980px, which
-// is every healthy form on the fleet. So the rescue fired on EVERY load.
-// Measured on more.goodguyscontracting.com/c/hardie-estimate 2026-12-01:
-// data-height 420, widget resized to ~585, forced to 980 -- about 395px of
-// blank space inside the form card below Submit, roughly half a mobile screen,
-// on the page taking 82% of this client's paid search spend. The telemetry was
-// therefore 100% false positives, so a REAL form collapse was unreportable:
-// a control that fires every time cannot signal (CLAUDE.md H-38).
+// That is what this comment has always said and for a long time it is not what
+// the code did. `initial` was read and then never used: the predicate was a
+// bare `now < FORM_EMBED_FALLBACK_H`, true of every form shorter than 980px,
+// so the rescue fired on EVERY load and overrode heights the widget had already
+// set correctly. Two consequences, the second worse: visitors got dead space
+// under the submit button, and because the beacon fired every time, a REAL
+// truncated form was indistinguishable from the noise. A control that fires
+// every time cannot signal (CLAUDE.md H-38).
 //
-// A form the widget resized has grown past its declared data-height. One that
-// never resized is still sitting exactly on it. When data-height is absent we
-// cannot tell, so keep the old behaviour there and fail toward a reachable
-// submit button.
+// DIRECTION IS NOT A USABLE SIGNAL, and assuming it was cost a wrong fix and a
+// wasted deploy on 2026-12-01. The obvious repair -- "a resized form has grown
+// past its declared data-height" -- is false. Measured live on
+// more.goodguyscontracting.com/c/hardie-estimate that day, sampling the iframe
+// every few hundred ms: 420px declared -> 349px at 1s -> 409px at 2s, settled
+// at 409 and stayed there. form_embed.js resizes DOWNWARD here. The form needs
+// 409px; the rescue was forcing 980px, which is 571px of dead space on the page
+// taking 82% of this client's paid search spend.
+//
+// The correct test is the one this file's own comment above FORM_EMBED_FALLBACK_H
+// already describes: if the script fails to load, "the iframe keeps the
+// hardcoded `height` prop forever". So a height that still equals the declared
+// data-height means nothing resized it, in either direction. Anything else means
+// form_embed.js ran, and its number beats ours. Where data-height is absent we
+// cannot tell, so keep the old behaviour and fail toward a reachable submit
+// button rather than toward a truncated one.
 function expandUnresizedForms(reason: 'script-error' | 'no-resize' = 'no-resize') {
   document.querySelectorAll<HTMLIFrameElement>('iframe[data-form-id]').forEach((f) => {
     const initial = Number(f.getAttribute('data-height') || '0')
     const now = Math.round(f.getBoundingClientRect().height)
-    const neverResized = initial > 0 ? now <= initial : true
+    const neverResized = initial > 0 ? now === initial : true
     if (neverResized && now < FORM_EMBED_FALLBACK_H) {
       f.style.height = `${FORM_EMBED_FALLBACK_H}px`
       reportRescue(f, initial, reason)
