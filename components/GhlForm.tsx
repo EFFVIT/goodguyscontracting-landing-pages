@@ -93,11 +93,28 @@ function appendFormEmbed(attempt: number) {
 
 // Only touches iframes still sitting at their initial inline height, so a form
 // that resized normally is never given dead whitespace.
+//
+// That is what the comment above has always said and it is not what the code
+// did. `initial` was read and then never used: the predicate was a bare
+// `now < FORM_EMBED_FALLBACK_H`, true of every form shorter than 980px, which
+// is every healthy form on the fleet. So the rescue fired on EVERY load.
+// Measured on more.goodguyscontracting.com/c/hardie-estimate 2026-12-01:
+// data-height 420, widget resized to ~585, forced to 980 -- about 395px of
+// blank space inside the form card below Submit, roughly half a mobile screen,
+// on the page taking 82% of this client's paid search spend. The telemetry was
+// therefore 100% false positives, so a REAL form collapse was unreportable:
+// a control that fires every time cannot signal (CLAUDE.md H-38).
+//
+// A form the widget resized has grown past its declared data-height. One that
+// never resized is still sitting exactly on it. When data-height is absent we
+// cannot tell, so keep the old behaviour there and fail toward a reachable
+// submit button.
 function expandUnresizedForms(reason: 'script-error' | 'no-resize' = 'no-resize') {
   document.querySelectorAll<HTMLIFrameElement>('iframe[data-form-id]').forEach((f) => {
     const initial = Number(f.getAttribute('data-height') || '0')
     const now = Math.round(f.getBoundingClientRect().height)
-    if (now < FORM_EMBED_FALLBACK_H) {
+    const neverResized = initial > 0 ? now <= initial : true
+    if (neverResized && now < FORM_EMBED_FALLBACK_H) {
       f.style.height = `${FORM_EMBED_FALLBACK_H}px`
       reportRescue(f, initial, reason)
     }
