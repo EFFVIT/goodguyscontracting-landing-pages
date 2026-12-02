@@ -1,5 +1,6 @@
 'use client'
 
+import type { CSSProperties } from 'react'
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import GhlForm from '../GhlForm'
 
@@ -306,6 +307,21 @@ const PHONE_HREF = 'tel:+16318406299'
 // frame, which is the real version of what the reference package mocked up as
 // a static confirmed-home.webp.
 const INTRO_PHOTO = '/img/project-planner/intro-home.jpg'
+
+// Full-bleed stage photograph per step. v2 of the design drops the left-column
+// thumbnail entirely (.project-image is display:none in its stylesheet) and
+// makes the photo the PAGE BACKGROUND behind the editorial copy, under a dark
+// scrim. Step 1 is the one that is not a stock frame: it shows the visitor's
+// own Street View, which is the same URL already fetched for the card, so it
+// is a cache hit rather than a second billed request.
+const STAGE_PHOTOS = [
+  INTRO_PHOTO,
+  INTRO_PHOTO,
+  '/img/project-planner/stage-roof-aerial.jpg',
+  '/img/project-planner/stage-exterior.jpg',
+  '/img/project-planner/stage-exterior.jpg',
+  '/img/project-planner/stage-roof-aerial.jpg',
+]
 const LOGO = '/img/hardie-estimate/gg-logo-ink.webp'
 
 // Initial bearing from the panorama to the address, so the camera faces the
@@ -530,6 +546,24 @@ export default function ProjectPlannerClient() {
   // so focusing on mount drew an orange ring around the opening heading for
   // every visitor, which reads as an input field rather than a focus cue.
   // Nobody has navigated yet on first paint, so there is nothing to announce.
+  // Arrow-key navigation, as the package has it. Back always works; forward
+  // only where the step's own gate is already satisfied, so the keyboard can
+  // never skip a required answer that a click could not.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null
+      if (t && (t.closest('input,textarea,select,gmp-place-autocomplete') || t.isContentEditable)) return
+      if (e.key === 'ArrowLeft' && step > 0) go(-1)
+      if (e.key === 'ArrowRight') {
+        if (step === 1 && confirmed) setStep(2)
+        else if (step === 3 && branchReady) go(1)
+        else if (step === 4) go(1)
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  })
+
   const firstPaint = useRef(true)
   useEffect(() => {
     if (firstPaint.current) {
@@ -620,24 +654,19 @@ export default function ProjectPlannerClient() {
   const total = visibleSteps.length
   const pad = (n: number) => String(n).padStart(2, '0')
 
-  // The anchor photograph. Before a home is confirmed this is the opening
-  // still; from the confirmation step onward it is the visitor's OWN Street
-  // View frame, which is what the reference package mocked up as a static
-  // confirmed-home.webp. Using the live frame means the house on screen is
-  // actually their house, and it costs nothing extra because it is the same
-  // URL already fetched on step 1 (a cache hit, not a second billed request).
-  //
-  // The caption deliberately does NOT say "roof work by Good Guys" or
-  // "a finished Long Island roof" the way the reference's later cards do.
-  // That image is a stranger's house; captioning it as our own completed work
-  // would be a false claim made to the person who lives there.
-  const anchor =
-    step >= 1 && pano.state === 'found'
-      ? { src: pano.imageUrl, caption: 'The property you selected' }
-      : { src: INTRO_PHOTO, caption: 'Good Guys roofing · Long Island' }
+  // The stage photograph sits behind everything as the page background.
+  // Once a home is confirmed, step 1 shows the visitor's OWN Street View
+  // frame; every other step uses a Good Guys photograph. Naming those as our
+  // work is honest precisely because they ARE our work - which is why the
+  // visitor's own house never carries one of those captions.
+  const stagePhoto =
+    step === 1 && pano.state === 'found' ? pano.imageUrl : STAGE_PHOTOS[step]
 
   return (
-    <main className="pp">
+    <main
+      className="pp"
+      style={{ ['--stage-image' as string]: `url(${stagePhoto})` } as CSSProperties}
+    >
       <PlannerStyles />
 
       <header className="pp-nav">
@@ -687,11 +716,6 @@ export default function ProjectPlannerClient() {
           </p>
           <h1 className="pp-h1">{STORY[step].h}</h1>
           <p className="pp-lede">{STORY[step].p}</p>
-
-          <figure className="pp-anchor">
-            <img src={anchor.src} alt="" />
-            <figcaption>{anchor.caption}</figcaption>
-          </figure>
 
           <ul className="pp-ticks">
             <li>Family-owned Long Island team</li>
@@ -943,7 +967,7 @@ export default function ProjectPlannerClient() {
             <h2 className="pp-h2" tabIndex={-1} ref={headingRef}>
               {answers.project === 'Roof replacement' && 'Which roof areas?'}
               {answers.project === 'Siding replacement' && 'Which exterior sections?'}
-              {answers.project === 'Possible storm damage' && 'What happened?'}
+              {answers.project === 'Possible storm damage' && 'What did you notice?'}
               {answers.project === 'Roof or siding repair' && 'What needs a closer look?'}
             </h2>
             <p className="pp-sub">
@@ -1114,7 +1138,9 @@ export default function ProjectPlannerClient() {
 
       <footer className="pp-foot">
         <p className="pp-foot-hint">
-          {MAPS_KEY && <span>Address lookup and street-level imagery by Google.</span>}
+          <span className="pp-keycap" aria-hidden="true">&larr;</span>
+          <span className="pp-keycap" aria-hidden="true">&rarr;</span>
+          <span>to move between steps</span>
         </p>
         <div className="pp-dots" role="presentation">
           {visibleSteps.map((s, i) => (
@@ -1245,12 +1271,26 @@ function PlannerStyles() {
 :root{color-scheme:light}
 gmp-place-autocomplete{color-scheme:light}
 
+/* v2 palette. The redesign moves off v1's charcoal-and-orange to a warm
+   stone ground with a gold accent and a deep navy primary button. Tokens are
+   the ones the package's own override block resolves to, not v1's. */
 .pp{
-  --ink:#191919;--charcoal:#2f2f2f;--gray:#686868;--line:#dadada;
-  --orange:#f16b2b;--paper:#f7f7f5;--white:#fff;--soft:#fdf0e9;
+  --ink:#191917;--gray:#686761;--line:#dedbd4;--paper:#f7f5f0;--white:#fff;
+  --gold:#9b8357;--gold-deep:#87734e;--gold-soft:#f2efe8;--rail:#b39a64;
+  --navy:#162a33;--navy-hover:#203842;
   --display:"Cormorant Garamond",Georgia,serif;
   --body:Lato,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;
-  background:var(--charcoal);color:var(--white);font-family:var(--body);min-height:100vh
+  position:relative;isolation:isolate;min-height:100vh;
+  background:#f1eee8;color:var(--ink);font-family:var(--body);
+  display:flex;flex-direction:column
+}
+/* THE STAGE PHOTOGRAPH. A pseudo-element rather than a background on .pp so
+   the scrim and the image scroll as one and nothing in the card can inherit
+   them. --stage-image is set per step from the component. */
+.pp::before{
+  content:"";position:fixed;inset:0;z-index:-1;
+  background-image:linear-gradient(180deg,rgba(7,13,17,.57),rgba(7,13,17,.72)),var(--stage-image);
+  background-size:cover;background-position:center 45%;background-repeat:no-repeat
 }
 .pp *{box-sizing:border-box}
 .pp-sr{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
@@ -1260,56 +1300,56 @@ gmp-place-autocomplete{color-scheme:light}
 .pp-nav-side{display:flex;align-items:center;gap:26px}
 .pp-nav-right{justify-content:flex-end}
 .pp-nav-side a{color:var(--ink);text-decoration:none;font-size:13.5px;letter-spacing:.01em;white-space:nowrap}
-.pp-nav-side a:hover{color:var(--orange)}
+.pp-nav-side a:hover{color:var(--gold-deep)}
 .pp-nav-brand{justify-self:center;display:block;line-height:0}
 .pp-nav-brand img{height:56px;width:auto;display:block}
 
 .pp-bar{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:18px;padding:18px 28px 0}
-.pp-crumb{margin:0;font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:#c9c9c9;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.pp-crumb{margin:0;font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:rgba(255,255,255,.85);display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 .pp-crumb-root{font-weight:900;color:var(--white)}
-.pp-crumb-sep{color:#777}
-.pp-rail{width:min(200px,24vw);height:2px;background:#4a4a4a;border-radius:99px;overflow:hidden}
+.pp-crumb-sep{color:rgba(255,255,255,.45)}
+.pp-rail{width:min(310px,30vw);height:2px;background:rgba(255,255,255,.34);border-radius:0;overflow:hidden}
 /* scaleX, not width: animating width re-lays-out the bar every frame. */
-.pp-rail>span{display:block;height:100%;width:100%;background:var(--orange);transform-origin:left;transition:transform .25s ease}
-.pp-noob{margin:0;justify-self:end;font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:#c9c9c9}
+.pp-rail>span{display:block;height:100%;width:100%;background:var(--rail);transform-origin:left;transition:transform .25s ease}
+.pp-noob{margin:0;justify-self:end;font-size:12px;letter-spacing:.02em;color:rgba(255,255,255,.77)}
 
 /* ── two-column body ─────────────────────────────────────────────────── */
-.pp-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,460px);gap:clamp(24px,5vw,72px);align-items:start;padding:clamp(28px,6vh,76px) 28px 40px;max-width:1360px;margin:0 auto}
+.pp-grid{display:grid;grid-template-columns:minmax(0,.9fr) minmax(0,440px);gap:clamp(24px,5vw,64px);align-items:center;padding:clamp(24px,5vh,56px) 28px 30px;max-width:1360px;margin:0 auto;flex:1}
 .pp-left{min-width:0;padding-top:8px}
-.pp-eyebrow{display:flex;align-items:center;gap:10px;margin:0 0 14px;font-size:11px;font-weight:900;letter-spacing:.16em;text-transform:uppercase;color:#e7e7e7}
-.pp-eyebrow i{display:block;width:26px;height:2px;background:var(--orange)}
-.pp-h1{font-family:var(--display);font-weight:500;font-size:clamp(34px,4.6vw,58px);line-height:1.04;letter-spacing:-.015em;margin:0 0 16px;color:var(--white)}
-.pp-lede{margin:0 0 26px;color:#cfcfcf;font-size:15px;line-height:1.6;max-width:46ch}
+.pp-eyebrow{display:flex;align-items:center;gap:10px;margin:0 0 14px;font-size:11px;font-weight:900;letter-spacing:.16em;text-transform:uppercase;color:rgba(255,255,255,.91)}
+.pp-eyebrow i{display:block;width:26px;height:2px;background:var(--rail)}
+.pp-h1{font-family:var(--display);font-weight:500;font-size:clamp(34px,4.6vw,58px);line-height:1.04;letter-spacing:-.015em;margin:0 0 16px;color:#fff;text-shadow:0 2px 22px rgba(0,0,0,.22)}
+.pp-lede{margin:0 0 22px;color:rgba(255,255,255,.88);font-size:15px;line-height:1.6;max-width:46ch;text-shadow:0 1px 14px rgba(0,0,0,.22)}
 .pp-anchor{margin:0 0 18px;position:relative;max-width:420px;border-radius:2px;overflow:hidden;background:#3a3a3a}
 .pp-anchor img{display:block;width:100%;aspect-ratio:16/10;object-fit:cover}
 .pp-anchor figcaption{position:absolute;left:0;bottom:0;right:0;padding:10px 12px;font-size:10.5px;font-weight:900;letter-spacing:.14em;text-transform:uppercase;color:#fff;background:linear-gradient(to top,rgba(0,0,0,.62),rgba(0,0,0,0))}
-.pp-ticks{list-style:none;margin:0 0 14px;padding:0;display:flex;flex-wrap:wrap;gap:18px;font-size:12.5px;color:#d8d8d8}
-.pp-ticks li::before{content:"✓";color:var(--orange);font-weight:900;margin-right:7px}
-.pp-call{margin:0;font-size:13px;color:#cfcfcf}
+.pp-ticks{list-style:none;margin:0 0 12px;padding:0;display:flex;flex-wrap:wrap;gap:18px;font-size:12.5px;color:rgba(255,255,255,.86)}
+.pp-ticks li::before{content:"✓";color:var(--rail);font-weight:900;margin-right:7px}
+.pp-call{margin:0;font-size:13px;color:rgba(255,255,255,.82)}
 .pp-call a{color:var(--white);font-weight:900;text-decoration:none}
 
 /* ── the card ────────────────────────────────────────────────────────── */
-.pp-card{background:var(--white);color:var(--ink);border-radius:2px;padding:26px 28px 20px;box-shadow:0 24px 60px rgba(0,0,0,.26);min-width:0}
-.pp-card-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-bottom:12px;border-bottom:1px solid var(--line);margin-bottom:20px}
-.pp-kicker{font-size:10.5px;font-weight:900;letter-spacing:.14em;text-transform:uppercase;color:var(--ink)}
-.pp-count{font-size:11px;font-weight:900;letter-spacing:.1em;color:var(--orange)}
+.pp-card{background:var(--white);color:var(--ink);border-radius:0;padding:30px 34px 24px;box-shadow:0 12px 36px rgba(0,0,0,.2);min-width:0;display:flex;flex-direction:column}
+.pp-card-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-bottom:15px;border-bottom:1px solid #e7e4de;margin-bottom:20px}
+.pp-kicker{font-size:10.5px;font-weight:900;letter-spacing:.15em;text-transform:uppercase;color:#272722}
+.pp-count{font-size:11px;font-weight:900;letter-spacing:.1em;color:var(--gold)}
 .pp-h2{font-family:var(--display);font-weight:500;font-size:clamp(25px,2.9vw,33px);line-height:1.12;letter-spacing:-.015em;margin:0 0 8px;color:var(--ink)}
 .pp-h2:focus{outline:none}
 /* Inline-block so the focus ring hugs the words instead of drawing a
    full-width box that reads as an input field. */
-.pp-h2:focus-visible{outline:2px solid var(--orange);outline-offset:3px;border-radius:3px;display:inline-block}
+.pp-h2:focus-visible{outline:2px solid var(--gold-deep);outline-offset:3px;border-radius:3px;display:inline-block}
 .pp-sub{margin:0 0 18px;color:var(--gray);font-size:13.5px;line-height:1.55}
 .pp-label{display:block;font-weight:900;font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;margin-bottom:7px;color:var(--ink)}
 .pp-input{border:1px solid var(--line);border-radius:2px;padding:13px;font:inherit;background:var(--white);color:var(--ink)}
 .pp-input-block{display:block;width:100%}
-.pp-input:focus-visible{outline:2px solid var(--orange);outline-offset:1px}
+.pp-input:focus-visible{outline:2px solid var(--gold-deep);outline-offset:1px}
 .pp-ac{min-height:48px}
 .pp-ac gmp-place-autocomplete{width:100%;display:block}
 .pp-note{font-size:12px;color:var(--gray);margin:9px 0 0;line-height:1.5}
-.pp-note-flag{border:1px solid #e8cdb8;background:var(--soft);color:#8a4a1f;padding:11px 13px;border-radius:2px;margin-top:13px;font-size:12.5px;line-height:1.5}
+.pp-note-flag{border:1px solid #ddd0b4;background:var(--gold-soft);color:#6b5527;padding:11px 13px;border-radius:2px;margin-top:13px;font-size:12.5px;line-height:1.5}
 
-.pp-linkbtn{background:none;border:0;padding:0;font:inherit;font-size:12px;color:var(--orange);text-decoration:underline;cursor:pointer}
-.pp-linkbtn:focus-visible{outline:2px solid var(--orange);outline-offset:2px;border-radius:2px}
+.pp-linkbtn{background:none;border:0;padding:0;font:inherit;font-size:12px;color:var(--gold-deep);text-decoration:underline;cursor:pointer}
+.pp-linkbtn:focus-visible{outline:2px solid var(--gold-deep);outline-offset:2px;border-radius:2px}
 .pp-manual{margin-top:14px;padding-top:14px;border-top:1px solid var(--line)}
 
 .pp-photo-card{margin:0 0 16px;border:1px solid var(--line);border-radius:2px;overflow:hidden}
@@ -1332,16 +1372,16 @@ gmp-place-autocomplete{color-scheme:light}
 .pp-choice strong{display:block;font-size:13.5px;font-weight:700}
 .pp-choice small{display:block;color:var(--gray);font-size:11.5px;margin-top:2px;line-height:1.4}
 .pp-choice:hover{border-color:#b9b9b9}
-.pp-choice.is-on{border-color:var(--orange);background:var(--soft)}
-.pp-choice:focus-visible{outline:2px solid var(--orange);outline-offset:2px}
+.pp-choice.is-on{border-color:var(--gold-deep);background:var(--gold-soft);color:#1c1c19}
+.pp-choice:focus-visible{outline:2px solid var(--gold-deep);outline-offset:2px}
 
 .pp-grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:9px}
 .pp-check{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--line);border-radius:2px;padding:11px 12px;cursor:pointer;font-size:13px;line-height:1.35}
 .pp-check:hover{border-color:#b9b9b9}
-.pp-check input{accent-color:var(--orange);margin:2px 0 0;flex:0 0 auto}
-.pp-check:has(input:checked){border-color:var(--orange);background:var(--soft)}
+.pp-check input{accent-color:var(--gold-deep);margin:2px 0 0;flex:0 0 auto}
+.pp-check:has(input:checked){border-color:var(--gold-deep);background:var(--gold-soft)}
 .pp-notsure{display:flex;gap:10px;align-items:flex-start;margin:14px 0 0;font-size:13px;color:var(--ink);cursor:pointer;line-height:1.35}
-.pp-notsure input{accent-color:var(--orange);margin:2px 0 0;flex:0 0 auto}
+.pp-notsure input{accent-color:var(--gold-deep);margin:2px 0 0;flex:0 0 auto}
 
 .pp-summary{border:1px solid var(--line);border-radius:2px;overflow:hidden;margin:0 0 16px}
 .pp-summary div{display:grid;grid-template-columns:minmax(96px,30%) 1fr;gap:12px;padding:10px 13px;font-size:12.5px;border-bottom:1px solid var(--line)}
@@ -1359,23 +1399,24 @@ gmp-place-autocomplete{color-scheme:light}
 
 .pp-actions{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:20px;padding-top:16px;border-top:1px solid var(--line);flex-wrap:wrap}
 .pp-actions-end{justify-content:flex-end}
-.pp-btn{background:var(--orange);color:#fff;border:0;border-radius:2px;padding:13px 20px;font:inherit;font-weight:900;font-size:13px;cursor:pointer;transition:background .14s ease}
-.pp-btn:hover:not(:disabled){background:#dd5a1d}
-.pp-btn:disabled{background:#e7ded9;color:#a69c96;cursor:not-allowed}
-.pp-btn-ghost{background:var(--white);color:var(--ink);border:1px solid var(--line);border-radius:2px;padding:12px 17px;font:inherit;font-size:13px;cursor:pointer}
+.pp-btn{background:var(--navy);color:#fff;border:1px solid var(--navy);border-radius:2px;padding:13px 20px;font:inherit;font-weight:900;font-size:12px;letter-spacing:.04em;cursor:pointer;display:inline-flex;align-items:center;gap:16px;transition:background .14s ease,border-color .14s ease}
+.pp-btn:hover:not(:disabled){background:var(--navy-hover);border-color:var(--navy-hover)}
+.pp-btn:disabled{background:#d9d6cf;border-color:#d9d6cf;color:#8d8a83;cursor:not-allowed}
+.pp-btn-ghost{background:var(--white);color:#242420;border:1px solid #cbc8c0;border-radius:2px;padding:12px 17px;font:inherit;font-size:12.5px;cursor:pointer}
 .pp-btn-ghost:hover{border-color:#b9b9b9}
-.pp-btn:focus-visible,.pp-btn-ghost:focus-visible{outline:2px solid var(--orange);outline-offset:2px}
+.pp-btn:focus-visible,.pp-btn-ghost:focus-visible{outline:2px solid var(--gold-deep);outline-offset:2px}
 
 .pp-sig{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-top:16px;padding-top:12px;border-top:1px solid var(--line);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--gray)}
-.pp-sig a{color:var(--orange);text-decoration:none;font-weight:900}
+.pp-sig a{color:var(--gold-deep);text-decoration:none;font-weight:900}
 
 .pp-foot{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:16px;padding:0 28px 34px;max-width:1360px;margin:0 auto}
-.pp-foot-hint{margin:0;font-size:11px;color:#9a9a9a;letter-spacing:.04em}
-.pp-foot-count{margin:0;justify-self:end;font-size:11px;font-weight:900;letter-spacing:.1em;color:#a8a8a8}
+.pp-foot-hint{margin:0;font-size:11px;color:rgba(255,255,255,.72);letter-spacing:.04em;display:flex;align-items:center;gap:8px}
+.pp-foot-count{margin:0;justify-self:end;font-size:11px;font-weight:900;letter-spacing:.1em;color:rgba(255,255,255,.8)}
+.pp-keycap{display:inline-grid;place-items:center;min-width:20px;height:20px;padding:0 5px;border:1px solid rgba(255,255,255,.45);border-radius:2px;font-size:11px;line-height:1;color:rgba(255,255,255,.85)}
 .pp-dots{display:flex;gap:6px;justify-self:center}
-.pp-dots i{width:7px;height:7px;border-radius:99px;background:#5a5a5a;display:block;transition:width .2s ease,background .2s ease}
-.pp-dots i.done{background:#8a8a8a}
-.pp-dots i.on{width:22px;background:var(--orange)}
+.pp-dots i{width:7px;height:7px;border-radius:99px;background:rgba(255,255,255,.45);display:block;transition:width .2s ease,background .2s ease}
+.pp-dots i.done{background:rgba(255,255,255,.7)}
+.pp-dots i.on{width:22px;background:var(--rail)}
 .pp-foot-meta{margin:0;font-size:11px;color:#a8a8a8;letter-spacing:.06em}
 
 /* The Google autocomplete element is mounted imperatively into this slot.
@@ -1384,7 +1425,7 @@ gmp-place-autocomplete{color-scheme:light}
 .pp-ac-slot{display:block}
 
 /* Street-view-far warning on the confirm step. */
-.pp-warn{margin:9px 0 0;font-size:12px;line-height:1.5;color:#8a4a1f;background:var(--soft);border:1px solid #e8cdb8;border-radius:2px;padding:10px 12px}
+.pp-warn{margin:9px 0 0;font-size:12px;line-height:1.5;color:#6b5527;background:var(--gold-soft);border:1px solid #ddd0b4;border-radius:2px;padding:10px 12px}
 
 /* Summary rows on the final step (reference card 08). */
 .pp-summary-row{display:grid;grid-template-columns:minmax(96px,30%) 1fr;gap:12px;padding:10px 13px;font-size:12.5px;border-bottom:1px solid var(--line)}
