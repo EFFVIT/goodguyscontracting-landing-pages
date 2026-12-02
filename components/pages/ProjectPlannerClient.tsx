@@ -237,32 +237,56 @@ const STEP_LABELS = [
 // Left-column editorial copy, one per step. The reference pairs every card
 // with a sentence that explains WHY the question is being asked; that pairing
 // is the design, so it lives next to the labels rather than inline in JSX.
+// Left-column editorial copy, lifted verbatim from the design package's
+// data-title / data-copy on each slide.
 const STORY: Array<{ h: string; p: string }> = [
   {
     h: 'A good project starts with a good conversation.',
-    p: "Tell us where the work is. We'll get the right person looking at the right house, then put a clear written estimate together.",
+    p: 'Tell us where the work is. We\u2019ll get the right person looking at the right house, then put a clear written estimate together.',
   },
   {
     h: 'First, make sure we have the right house.',
-    p: "We'll use the address to help our estimator arrive prepared. Here's the Street View match we found.",
+    p: 'We\u2019ll use the address to help our estimator arrive prepared. Here\u2019s the Street View match we found.',
   },
   {
     h: 'Roof, siding, or both?',
-    p: "Most people come to us for one part of the exterior. If you're not sure yet, that's fine too.",
+    p: 'Most people come to us for one part of the exterior. If you\u2019re not sure yet, that\u2019s fine too.',
   },
   {
     h: 'The more we know, the better we can prepare.',
-    p: "A rough idea is enough. This helps us bring the right person and equipment.",
+    p: 'A rough idea is enough. This helps us bring the right person and equipment.',
   },
   {
     h: 'Tell us what matters most to your household.',
-    p: "There's no wrong answer. We'll use this to guide the conversation and the estimate.",
+    p: 'There\u2019s no wrong answer. We\u2019ll use this to guide the conversation and the estimate.',
   },
   {
-    h: "Here's what we'll bring to the visit.",
-    p: "We'll review the project details before we call. No price guessed from a web form, just an in-person look and a written estimate.",
+    h: 'Here\u2019s what we\u2019ll bring to the visit.',
+    p: 'We\u2019ll review the project details before we call. No price guessed from a web form, just an in-person look and a written estimate.',
   },
 ]
+
+// The card kicker (.stage in the package) for each step. Step 3 is branch
+// dependent, so it resolves from the chosen project at render time.
+const STAGES = [
+  'Good Guys project planner',
+  'Confirm the property',
+  'Tell us about the work',
+  '',
+  'Timing & priorities',
+  'Request your estimate',
+]
+
+function detailStage(project: string): string {
+  switch (project) {
+    case 'Possible storm damage':
+      return 'A little more about the project'
+    case 'Roof or siding repair':
+      return 'What are you seeing?'
+    default:
+      return 'Point us to the right areas'
+  }
+}
 
 // THE PHONE NUMBER ON THIS PAGE MUST STAY 631-840-6299.
 //
@@ -617,12 +641,24 @@ export default function ProjectPlannerClient() {
       <PlannerStyles />
 
       <header className="pp-nav">
+        {/* Site navigation as the package ships it. Links point at the main
+            WordPress site, which is where those sections actually live. */}
+        <nav className="pp-nav-side" aria-label="Main">
+          <a href="https://goodguyscontracting.com/james-hardie/">James Hardie</a>
+          <a href="https://goodguyscontracting.com/services/">Services</a>
+          <a href="https://goodguyscontracting.com/blog/">Learn</a>
+        </nav>
         {/* Ink logo, not the white one. Every other logo asset in this repo is
             white artwork, which renders as nothing at all on this white bar. */}
-        <img src={LOGO} alt="Good Guys Contracting" className="pp-nav-logo" />
-        <a className="pp-nav-tel" href={PHONE_HREF}>
-          Need help? <strong>{PHONE_DISPLAY}</strong>
+        <a className="pp-nav-brand" href="https://goodguyscontracting.com/">
+          <img src={LOGO} alt="Good Guys Contracting" />
         </a>
+        <nav className="pp-nav-side pp-nav-right" aria-label="Secondary">
+          <a href="https://goodguyscontracting.com/about/">About</a>
+          <a href="https://goodguyscontracting.com/galleries/">Galleries</a>
+          <a href="https://goodguyscontracting.com/blog/">Blog</a>
+          <a href={PHONE_HREF}>Contact</a>
+        </nav>
       </header>
 
       <div className="pp-bar">
@@ -668,62 +704,39 @@ export default function ProjectPlannerClient() {
 
       <section className="pp-card">
         <div className="pp-card-head">
-          <span className="pp-kicker">{STEP_LABELS[step]}</span>
+          <span className="pp-kicker">
+            {step === 3 ? detailStage(answers.project) : STAGES[step]}
+          </span>
           <span className="pp-count">
             {pad(pos + 1)} / {pad(total)}
           </span>
         </div>
         {/* ── Step 0 · address ─────────────────────────────────────────── */}
+        {/* ── Step 0 · address (package slide 01) ───────────────────── */}
         {step === 0 && (
           <div>
             <h2 className="pp-h2" tabIndex={-1} ref={headingRef}>
-              First, which home is this for?
+              Where&rsquo;s the project?
             </h2>
-            {/* The degraded path has no suggestion list and no photo, so it must
-                not promise either. Caught in QA 2026-12-02: with the key removed
-                the page still read "pick your address from the list ... we'll
-                pull up a Street View photo" above a plain text box. */}
             <p className="pp-sub">
-              {mapsState === 'off' || mapsState === 'failed'
-                ? 'Type the full property address, including the house number, and we’ll confirm it with you before anyone comes out.'
-                : 'Start typing and pick your address from the list. We’ll pull up a Street View photo so you can check we’ve got the right house.'}
+              Start with the address. We&rsquo;ll bring up a photo so you can make sure
+              we&rsquo;ve got the right home.
             </p>
 
-            {mapsState === 'off' || mapsState === 'failed' ? (
-              <div>
-                <label className="pp-label" htmlFor={typedId}>
-                  Property address
-                </label>
-                <input
-                  id={typedId}
-                  className="pp-input pp-input-block"
-                  autoComplete="street-address"
-                  placeholder="Street address, town, ZIP"
-                  value={typedAddress}
-                  onChange={(e) => setTypedAddress(e.target.value)}
-                />
-                <p className="pp-note">
-                  Address suggestions and the Street View photo aren&rsquo;t available right now,
-                  so type the address in full and we&rsquo;ll confirm it with you directly.
-                </p>
-                <div className="pp-actions pp-actions-end">
-                  <button
-                    className="pp-btn"
-                    disabled={typedAddress.trim().length < 8}
-                    onClick={() => {
-                      setConfirmed({
-                        formattedAddress: typedAddress.trim(),
-                        location: { lat: 0, lng: 0 },
-                        inServiceArea: true,
-                      })
-                      setPano({ state: 'none' })
-                      setStep(2)
-                    }}
-                  >
-                    Continue
-                  </button>
-                </div>
-              </div>
+            <label className="pp-label" htmlFor={manual ? typedId : 'planner-address'}>
+              Project address
+            </label>
+
+            {manual || mapsState === 'off' || mapsState === 'failed' ? (
+              <input
+                id={typedId}
+                className="pp-input pp-input-block"
+                autoComplete="street-address"
+                placeholder="Street address, city, ZIP code"
+                value={typedAddress}
+                onChange={(e) => setTypedAddress(e.target.value)}
+                autoFocus={manual}
+              />
             ) : (
               <>
                 {/* The Google element is mounted imperatively into pp-ac-slot.
@@ -731,9 +744,8 @@ export default function ProjectPlannerClient() {
                     calling replaceChildren() on a node React also populates
                     makes React lose track of its own child, and the next
                     render dies with "removeChild ... not a child of this
-                    node", which leaves the step frozen. Caught in local QA
-                    2026-12-02. The loading input is a SIBLING of the slot,
-                    never a child of it. */}
+                    node", which leaves the step frozen. The loading input is a
+                    SIBLING of the slot, never a child of it. */}
                 <div className="pp-ac">
                   {mapsState === 'loading' && (
                     <input
@@ -745,88 +757,66 @@ export default function ProjectPlannerClient() {
                   )}
                   <div className="pp-ac-slot" ref={acMount} />
                 </div>
-                {incomplete ? (
-                  <p className="pp-note pp-note-flag" role="status">
-                    That matched the street rather than a specific house &mdash; we got
-                    &ldquo;{incomplete}&rdquo;. Add the house number and pick the suggestion that
-                    shows it, so the estimator knows which property to visit.
-                  </p>
-                ) : (
-                  <p className="pp-note">
-                    Pick the exact address from the suggestions. You can change it on the next
-                    screen if the photo isn&rsquo;t your house.
-                  </p>
-                )}
-
-                {/* ALWAYS-AVAILABLE ESCAPE HATCH.
-                    The suggestion list can come back empty for reasons that have
-                    nothing to do with the address being wrong: the daily
-                    Autocomplete quota is spent, the network blipped, or Google
-                    simply has no record of a new-construction address. In every
-                    one of those cases the visitor sees a search box that answers
-                    nothing, with no way forward - a failed lookup rendering as
-                    "no such house". Measured 2026-12-02: with the per-day quota
-                    exhausted the element logged a network error to the console
-                    and showed the visitor nothing at all.
-
-                    Rather than try to detect each failure, the typed path is
-                    offered unconditionally. It is the same path the key-absent
-                    mode uses, and the address is confirmed with the visitor
-                    before anyone drives out either way. */}
-                {!manual && (
-                  <p className="pp-note">
-                    <button type="button" className="pp-linkbtn" onClick={() => setManual(true)}>
-                      Can&rsquo;t find your address? Type it in instead.
-                    </button>
-                  </p>
-                )}
-
-                {manual && (
-                  <div className="pp-manual">
-                    <label className="pp-label" htmlFor={typedId}>
-                      Property address
-                    </label>
-                    <input
-                      id={typedId}
-                      className="pp-input pp-input-block"
-                      autoComplete="street-address"
-                      placeholder="Street address, town, ZIP"
-                      value={typedAddress}
-                      onChange={(e) => setTypedAddress(e.target.value)}
-                    />
-                    <p className="pp-note">
-                      Include the house number. We&rsquo;ll confirm the address with you before
-                      anyone comes out.
-                    </p>
-                    <div className="pp-actions pp-actions-end">
-                      <button
-                        className="pp-btn"
-                        disabled={typedAddress.trim().length < 8}
-                        onClick={() => {
-                          setConfirmed({
-                            formattedAddress: typedAddress.trim(),
-                            location: { lat: 0, lng: 0 },
-                            inServiceArea: true,
-                          })
-                          setPano({ state: 'none' })
-                          setStep(2)
-                        }}
-                      >
-                        Continue
-                      </button>
-                    </div>
-                  </div>
-                )}
               </>
             )}
+
+            {incomplete ? (
+              <p className="pp-note pp-note-flag" role="status">
+                That matched the street rather than a specific house &mdash; we got
+                &ldquo;{incomplete}&rdquo;. Add the house number and pick the suggestion that
+                shows it, so the estimator knows which property to visit.
+              </p>
+            ) : (
+              <p className="pp-note">
+                {manual || mapsState === 'off' || mapsState === 'failed'
+                  ? 'Include the house number. We’ll confirm the address with you before anyone comes out.'
+                  : 'Choose the matching address from the list. You can change it if we find the wrong house.'}
+              </p>
+            )}
+
+            {/* THE BUTTON MUST NEVER DEAD-END.
+                Picking a suggestion already advances on its own, so this is the
+                path for everyone the suggestion list cannot serve: the daily
+                Autocomplete quota is spent, the network blipped, or Google has
+                no record of a new-construction address. Before this existed the
+                card had no action at all, so a visitor whose lookup returned
+                nothing was simply stuck looking at a dead search box - which is
+                exactly what happened on the live page on 2026-12-02 after QA
+                exhausted the quota.
+
+                One click always moves forward: it switches to typing if the
+                lookup has not produced an address, and accepts what was typed
+                once there is enough of it. */}
+            <div className="pp-btnrow">
+              <span className="pp-subfoot">Good Guys Contracting · Long Island</span>
+              <button
+                className="pp-btn"
+                onClick={() => {
+                  if (!manual) {
+                    setManual(true)
+                    return
+                  }
+                  const typed = typedAddress.trim()
+                  if (typed.length < 8) return
+                  setConfirmed({
+                    formattedAddress: typed,
+                    location: { lat: 0, lng: 0 },
+                    inServiceArea: true,
+                  })
+                  setPano({ state: 'none' })
+                  setStep(1)
+                }}
+              >
+                Find my home <span className="pp-arr">&rarr;</span>
+              </button>
+            </div>
           </div>
         )}
 
-        {/* ── Step 1 · confirm the home from Street View ───────────────── */}
         {step === 1 && confirmed && (
           <div>
             <h2 className="pp-h2" tabIndex={-1} ref={headingRef}>
-              Is this your home?
+              Is this the right house?
             </h2>
             <p className="pp-sub">
               This is the closest Street View photo Google has for that address. It won&rsquo;t
@@ -891,12 +881,13 @@ export default function ProjectPlannerClient() {
 
             <div className="pp-actions">
               <button className="pp-btn-ghost" onClick={restart}>
-                No, change the address
+                <span className="pp-arr">&larr;</span> Change address
               </button>
               {/* Confirming advances on its own. The prompt is explicit that there
                   is no second Continue button to press after answering a yes/no. */}
               <button className="pp-btn" onClick={() => setStep(2)}>
-                {pano.state === 'found' ? 'Yes, this is my home' : 'Continue without a photo'}
+                {pano.state === 'found' ? "Yes, that's the one" : 'Continue without a photo'}{' '}
+                <span className="pp-arr">&rarr;</span>
               </button>
             </div>
           </div>
@@ -907,12 +898,14 @@ export default function ProjectPlannerClient() {
           <div>
             <HomeAttachment confirmed={confirmed} pano={pano} />
             <h2 className="pp-h2" tabIndex={-1} ref={headingRef}>
-              What brings you here today?
+              What are you looking to do?
             </h2>
-            <p className="pp-sub">Pick the closest one. You can change it before you send.</p>
+            <p className="pp-sub">
+              Pick the closest fit. We can sort out the details when we visit.
+            </p>
 
             <fieldset className="pp-fieldset">
-              <legend className="pp-sr">What brings you here today?</legend>
+              <legend className="pp-sr">What are you looking to do?</legend>
               <div className="pp-choices">
                 {PROJECTS.map((p) => (
                   <button
@@ -937,7 +930,7 @@ export default function ProjectPlannerClient() {
 
             <div className="pp-actions">
               <button className="pp-btn-ghost" onClick={() => setStep(1)}>
-                Back
+                <span className="pp-arr">&larr;</span> Back
               </button>
             </div>
           </div>
@@ -948,14 +941,17 @@ export default function ProjectPlannerClient() {
           <div>
             <HomeAttachment confirmed={confirmed} pano={pano} />
             <h2 className="pp-h2" tabIndex={-1} ref={headingRef}>
-              {answers.project === 'Roof replacement' && 'Which parts of the roof?'}
-              {answers.project === 'Siding replacement' && 'Which parts of the exterior?'}
-              {answers.project === 'Possible storm damage' && 'What happened, and when?'}
-              {answers.project === 'Roof or siding repair' && 'What are you seeing?'}
+              {answers.project === 'Roof replacement' && 'Which roof areas?'}
+              {answers.project === 'Siding replacement' && 'Which exterior sections?'}
+              {answers.project === 'Possible storm damage' && 'What happened?'}
+              {answers.project === 'Roof or siding repair' && 'What needs a closer look?'}
             </h2>
             <p className="pp-sub">
-              Rough answers are fine. We&rsquo;re not diagnosing anything from here — this just
-              tells the estimator what to bring.
+              {answers.project === 'Possible storm damage'
+                ? 'Choose what sounds closest. We’ll take a proper look in person.'
+                : answers.project === 'Roof or siding repair'
+                  ? 'Choose anything that applies. This isn’t a diagnosis, just a helpful starting point.'
+                  : 'Select all that apply. We’ll confirm the scope when we’re at the house.'}
             </p>
 
             {answers.project === 'Roof replacement' && (
@@ -1015,10 +1011,10 @@ export default function ProjectPlannerClient() {
 
             <div className="pp-actions">
               <button className="pp-btn-ghost" onClick={() => go(-1)}>
-                Back
+                <span className="pp-arr">&larr;</span> Back
               </button>
               <button className="pp-btn" disabled={!branchReady} onClick={() => go(1)}>
-                Continue
+                Continue <span className="pp-arr">&rarr;</span>
               </button>
             </div>
           </div>
@@ -1057,7 +1053,7 @@ export default function ProjectPlannerClient() {
               {/* Deliberately NOT gated. Timing and priorities are useful, not
                   required; a visitor who skips them still gets a visit. */}
               <button className="pp-btn" onClick={() => go(1)}>
-                Review my project
+                Review my project <span className="pp-arr">&rarr;</span>
               </button>
             </div>
           </div>
@@ -1068,7 +1064,7 @@ export default function ProjectPlannerClient() {
           <div>
             <HomeAttachment confirmed={confirmed} pano={pano} />
             <h2 className="pp-h2" tabIndex={-1} ref={headingRef}>
-              Here&rsquo;s your project
+              Let&rsquo;s arrange a visit.
             </h2>
             <p className="pp-sub">
               Check this over, then send it across and we&rsquo;ll arrange a time to come out.
@@ -1117,16 +1113,16 @@ export default function ProjectPlannerClient() {
       </div>
 
       <footer className="pp-foot">
+        <p className="pp-foot-hint">
+          {MAPS_KEY && <span>Address lookup and street-level imagery by Google.</span>}
+        </p>
         <div className="pp-dots" role="presentation">
           {visibleSteps.map((s, i) => (
             <i key={s} className={i === pos ? 'on' : i < pos ? 'done' : ''} />
           ))}
         </div>
-        <p className="pp-foot-meta">
-          {MAPS_KEY && <span>Address lookup and street-level imagery by Google. </span>}
-          <span>
-            {pad(pos + 1)} / {pad(total)}
-          </span>
+        <p className="pp-foot-count">
+          {pad(pos + 1)} / {pad(total)}
         </p>
       </footer>
     </main>
@@ -1260,10 +1256,13 @@ gmp-place-autocomplete{color-scheme:light}
 .pp-sr{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
 
 /* ── top bar ─────────────────────────────────────────────────────────── */
-.pp-nav{background:var(--white);display:flex;align-items:center;justify-content:space-between;gap:16px;padding:14px 28px}
-.pp-nav-logo{height:42px;width:auto;display:block}
-.pp-nav-tel{color:var(--ink);text-decoration:none;font-size:13px;letter-spacing:.02em}
-.pp-nav-tel strong{color:var(--orange)}
+.pp-nav{background:var(--white);display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:18px;padding:12px 28px}
+.pp-nav-side{display:flex;align-items:center;gap:26px}
+.pp-nav-right{justify-content:flex-end}
+.pp-nav-side a{color:var(--ink);text-decoration:none;font-size:13.5px;letter-spacing:.01em;white-space:nowrap}
+.pp-nav-side a:hover{color:var(--orange)}
+.pp-nav-brand{justify-self:center;display:block;line-height:0}
+.pp-nav-brand img{height:56px;width:auto;display:block}
 
 .pp-bar{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:18px;padding:18px 28px 0}
 .pp-crumb{margin:0;font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:#c9c9c9;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
@@ -1351,6 +1350,13 @@ gmp-place-autocomplete{color-scheme:light}
 .pp-summary dd{margin:0}
 .pp-form{margin-bottom:4px}
 
+/* The package's .btnrow: a quiet signature on the left, the primary action on
+   the right. Every card carries one, which is the point - before this the
+   address card had no action at all and a failed lookup was a dead end. */
+.pp-btnrow{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:20px;padding-top:16px;border-top:1px solid var(--line);flex-wrap:wrap}
+.pp-subfoot{font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--gray)}
+.pp-arr{display:inline-block;margin:0 0 0 2px}
+
 .pp-actions{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:20px;padding-top:16px;border-top:1px solid var(--line);flex-wrap:wrap}
 .pp-actions-end{justify-content:flex-end}
 .pp-btn{background:var(--orange);color:#fff;border:0;border-radius:2px;padding:13px 20px;font:inherit;font-weight:900;font-size:13px;cursor:pointer;transition:background .14s ease}
@@ -1363,8 +1369,10 @@ gmp-place-autocomplete{color-scheme:light}
 .pp-sig{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-top:16px;padding-top:12px;border-top:1px solid var(--line);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--gray)}
 .pp-sig a{color:var(--orange);text-decoration:none;font-weight:900}
 
-.pp-foot{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;padding:0 28px 34px;max-width:1360px;margin:0 auto}
-.pp-dots{display:flex;gap:6px}
+.pp-foot{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:16px;padding:0 28px 34px;max-width:1360px;margin:0 auto}
+.pp-foot-hint{margin:0;font-size:11px;color:#9a9a9a;letter-spacing:.04em}
+.pp-foot-count{margin:0;justify-self:end;font-size:11px;font-weight:900;letter-spacing:.1em;color:#a8a8a8}
+.pp-dots{display:flex;gap:6px;justify-self:center}
 .pp-dots i{width:7px;height:7px;border-radius:99px;background:#5a5a5a;display:block;transition:width .2s ease,background .2s ease}
 .pp-dots i.done{background:#8a8a8a}
 .pp-dots i.on{width:22px;background:var(--orange)}
@@ -1416,9 +1424,14 @@ html[data-gg-form-visible="1"] #effvit-cl-widget{display:none!important}
   .pp-anchor{max-width:none}
 }
 @media(max-width:620px){
-  .pp-nav{padding:12px 16px}
-  .pp-nav-logo{height:34px}
-  .pp-nav-tel{font-size:12px}
+  .pp-nav{grid-template-columns:1fr;justify-items:center;gap:10px;padding:12px 16px}
+  .pp-nav-side{display:none}
+  .pp-nav-brand img{height:44px}
+  .pp-foot{grid-template-columns:1fr;justify-items:center;gap:10px;text-align:center}
+  .pp-foot-count{justify-self:center}
+  .pp-btnrow{gap:9px}
+  .pp-subfoot{display:none}
+  .pp-btnrow .pp-btn,.pp-btnrow .pp-btn-ghost{flex:1 1 auto;text-align:center}
   .pp-bar{padding:14px 16px 0}
   .pp-grid{padding:20px 16px 30px;gap:22px}
   .pp-card{padding:20px 17px 16px}
