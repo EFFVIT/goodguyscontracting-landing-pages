@@ -221,13 +221,68 @@ const PRIORITIES = [
   'Financing available',
 ]
 
+// Step labels for the breadcrumb. SIX steps, not the mockup's eight: cards
+// 04, 05 and 06 of the reference are mutually exclusive branches (storm,
+// repair, areas) and can never appear in the same run, so they collapse into
+// one "Project details" step whose content depends on the chosen project.
 const STEP_LABELS = [
+  'Your property',
   'Confirm your home',
-  'Confirm your home',
-  'Your project',
+  'Project type',
   'Project details',
-  'Request your estimate',
+  'Timing & priorities',
+  'Request an estimate',
 ]
+
+// Left-column editorial copy, one per step. The reference pairs every card
+// with a sentence that explains WHY the question is being asked; that pairing
+// is the design, so it lives next to the labels rather than inline in JSX.
+const STORY: Array<{ h: string; p: string }> = [
+  {
+    h: 'A good project starts with a good conversation.',
+    p: "Tell us where the work is. We'll get the right person looking at the right house, then put a clear written estimate together.",
+  },
+  {
+    h: 'First, make sure we have the right house.',
+    p: "We'll use the address to help our estimator arrive prepared. Here's the Street View match we found.",
+  },
+  {
+    h: 'Roof, siding, or both?',
+    p: "Most people come to us for one part of the exterior. If you're not sure yet, that's fine too.",
+  },
+  {
+    h: 'The more we know, the better we can prepare.',
+    p: "A rough idea is enough. This helps us bring the right person and equipment.",
+  },
+  {
+    h: 'Tell us what matters most to your household.',
+    p: "There's no wrong answer. We'll use this to guide the conversation and the estimate.",
+  },
+  {
+    h: "Here's what we'll bring to the visit.",
+    p: "We'll review the project details before we call. No price guessed from a web form, just an in-person look and a written estimate.",
+  },
+]
+
+// THE PHONE NUMBER ON THIS PAGE MUST STAY 631-840-6299.
+//
+// The design package ships (631) 612-6695, which is correct for
+// goodguyscontracting.com and WRONG here. Every page on this subdomain renders
+// 631-840-6299 because that string is DniSwap's DEFAULT_DIGITS: on a paid
+// session DniSwap leases a tracking number and rewrites every occurrence of
+// those exact digits, so an inbound call maps back to the click id. A number
+// it does not recognize is silently left alone, and the call arrives with no
+// attribution at all - no error, no warning, just a lead nobody can trace.
+// Same constraint is documented in hardie-estimate and hardie-estimate-v2.
+const PHONE_DISPLAY = '(631) 840-6299'
+const PHONE_HREF = 'tel:+16318406299'
+
+// Opening-step photograph. Only used BEFORE a home is confirmed; from the
+// confirmation step onward the anchor image is the visitor's own Street View
+// frame, which is the real version of what the reference package mocked up as
+// a static confirmed-home.webp.
+const INTRO_PHOTO = '/img/project-planner/intro-home.jpg'
+const LOGO = '/img/hardie-estimate/gg-logo-ink.webp'
 
 // Initial bearing from the panorama to the address, so the camera faces the
 // house instead of whichever way the car happened to be pointing.
@@ -339,6 +394,8 @@ export default function ProjectPlannerClient() {
   const [typedAddress, setTypedAddress] = useState('')
   // Set when Autocomplete returned a street rather than a specific building.
   const [incomplete, setIncomplete] = useState<string | null>(null)
+  // Visitor asked to type the address rather than pick a suggestion.
+  const [manual, setManual] = useState(false)
 
   const acMount = useRef<HTMLDivElement | null>(null)
   const headingRef = useRef<HTMLHeadingElement | null>(null)
@@ -444,7 +501,17 @@ export default function ProjectPlannerClient() {
 
   // Move focus to the new step's heading so a keyboard or screen-reader user
   // lands where the content changed instead of at the top of the document.
+  //
+  // Skipped on FIRST paint. A programmatic focus() satisfies :focus-visible,
+  // so focusing on mount drew an orange ring around the opening heading for
+  // every visitor, which reads as an input field rather than a focus cue.
+  // Nobody has navigated yet on first paint, so there is nothing to announce.
+  const firstPaint = useRef(true)
   useEffect(() => {
+    if (firstPaint.current) {
+      firstPaint.current = false
+      return
+    }
     headingRef.current?.focus()
   }, [step])
 
@@ -460,10 +527,40 @@ export default function ProjectPlannerClient() {
       [key]: a[key].includes(v) ? a[key].filter((x) => x !== v) : [...a[key], v],
     }))
 
-  // Branch step is complete when the branch's own required answer is given, or
+  // Does this project even HAVE a detail step? "Planning ahead" asks nothing
+  // branch-specific, so its detail card would be an empty screen. The step is
+  // skipped for that path in both directions rather than rendered blank.
+  // Assume the detail step EXISTS until the visitor picks the one project that
+  // has none. Four of the five projects have a detail step, so defaulting it
+  // true keeps the counter honest: it reads "of 6" from the first screen and
+  // only drops to 5 on the planning-ahead path. Defaulting it false instead
+  // made the total jump from 5 to 6 mid-flow, which reads as a progress bar
+  // going backwards.
+  const hasDetailStep = answers.project !== 'Planning ahead'
+
+  // The steps this particular run will actually show, in order. Everything
+  // that counts or navigates reads THIS, never a hardcoded 0-5, so the "02/05"
+  // counter can never disagree with the number of screens a visitor sees.
+  // (The reference package shipped a breadcrumb reading "STEP 4 OF 5" beside a
+  // card reading "06 / 08" on the same screen; one source of truth prevents
+  // exactly that.)
+  const visibleSteps = [0, 1, 2, ...(hasDetailStep ? [3] : []), 4, 5]
+  const positionOf = (s: number) => Math.max(0, visibleSteps.indexOf(s))
+  const go = (dir: 1 | -1) => {
+    const i = positionOf(step) + dir
+    const next = visibleSteps[Math.min(Math.max(i, 0), visibleSteps.length - 1)]
+    setStep(next)
+  }
+
+  // Detail step is complete when the branch's own required answer is given, or
   // when the visitor has said they are not sure. "Not sure" is always a valid
   // answer on this page; nobody is blocked for not knowing their roof.
+  //
+  // Timing is NOT checked here any more. It moved to its own step, matching
+  // the reference's card 07, so requiring it on the detail step would gate a
+  // screen on an answer the visitor has not been asked for yet.
   const branchReady = (() => {
+    if (!hasDetailStep) return true
     if (answers.notSure) return true
     switch (answers.project) {
       case 'Roof replacement':
@@ -474,8 +571,6 @@ export default function ProjectPlannerClient() {
         return !!answers.stormWhat && !!answers.stormWhen
       case 'Roof or siding repair':
         return !!answers.repairWhat
-      case 'Planning ahead':
-        return !!answers.timing
       default:
         return false
     }
@@ -497,41 +592,87 @@ export default function ProjectPlannerClient() {
     return out
   })()
 
+  const pos = positionOf(step)
+  const total = visibleSteps.length
+  const pad = (n: number) => String(n).padStart(2, '0')
+
+  // The anchor photograph. Before a home is confirmed this is the opening
+  // still; from the confirmation step onward it is the visitor's OWN Street
+  // View frame, which is what the reference package mocked up as a static
+  // confirmed-home.webp. Using the live frame means the house on screen is
+  // actually their house, and it costs nothing extra because it is the same
+  // URL already fetched on step 1 (a cache hit, not a second billed request).
+  //
+  // The caption deliberately does NOT say "roof work by Good Guys" or
+  // "a finished Long Island roof" the way the reference's later cards do.
+  // That image is a stranger's house; captioning it as our own completed work
+  // would be a false claim made to the person who lives there.
+  const anchor =
+    step >= 1 && pano.state === 'found'
+      ? { src: pano.imageUrl, caption: 'The property you selected' }
+      : { src: INTRO_PHOTO, caption: 'Good Guys roofing · Long Island' }
+
   return (
     <main className="pp">
       <PlannerStyles />
 
-      <header className="pp-top">
-        <span className="pp-brand">Good Guys Contracting</span>
-        <span className="pp-top-note">Project planner</span>
+      <header className="pp-nav">
+        {/* Ink logo, not the white one. Every other logo asset in this repo is
+            white artwork, which renders as nothing at all on this white bar. */}
+        <img src={LOGO} alt="Good Guys Contracting" className="pp-nav-logo" />
+        <a className="pp-nav-tel" href={PHONE_HREF}>
+          Need help? <strong>{PHONE_DISPLAY}</strong>
+        </a>
       </header>
 
-      <div className="pp-intro">
-        <p className="pp-eyebrow">Roofing &amp; siding · Long Island</p>
-        <h1 className="pp-h1">Let&rsquo;s get your project in front of the right person.</h1>
-        <p className="pp-sub">
-          Confirm the house, tell us what the project involves, and we&rsquo;ll come out, get on
-          the roof, and put a written estimate together. This takes about a minute.
-        </p>
-      </div>
-
-      <div className="pp-progress-wrap">
-        <div className="pp-step-meta">
+      <div className="pp-bar">
+        <p className="pp-crumb">
+          <span className="pp-crumb-root">Project planner</span>
+          <span className="pp-crumb-sep">/</span>
           <span>
-            Step {Math.min(step + 1, 5)} of 5 · {STEP_LABELS[step]}
+            Step {pos + 1} of {total} · {STEP_LABELS[step]}
           </span>
-          <span className="pp-dim">No obligation</span>
+        </p>
+        <div className="pp-rail" role="presentation">
+          <span style={{ transform: `scaleX(${(pos + 1) / total})` }} />
         </div>
-        <div className="pp-progress" role="presentation">
-          <span style={{ transform: `scaleX(${(step + 1) / 5})` }} />
-        </div>
+        <p className="pp-noob">No obligation</p>
       </div>
 
       <p id={announceId} aria-live="polite" className="pp-sr">
-        Step {Math.min(step + 1, 5)} of 5. {STEP_LABELS[step]}.
+        Step {pos + 1} of {total}. {STEP_LABELS[step]}.
       </p>
 
+      <div className="pp-grid">
+        <aside className="pp-left">
+          <p className="pp-eyebrow">
+            <i aria-hidden="true" />
+            Roofing · Siding · Long Island
+          </p>
+          <h1 className="pp-h1">{STORY[step].h}</h1>
+          <p className="pp-lede">{STORY[step].p}</p>
+
+          <figure className="pp-anchor">
+            <img src={anchor.src} alt="" />
+            <figcaption>{anchor.caption}</figcaption>
+          </figure>
+
+          <ul className="pp-ticks">
+            <li>Family-owned Long Island team</li>
+            <li>Licensed &amp; insured</li>
+          </ul>
+          <p className="pp-call">
+            Prefer to talk? <a href={PHONE_HREF}>{PHONE_DISPLAY}</a>
+          </p>
+        </aside>
+
       <section className="pp-card">
+        <div className="pp-card-head">
+          <span className="pp-kicker">{STEP_LABELS[step]}</span>
+          <span className="pp-count">
+            {pad(pos + 1)} / {pad(total)}
+          </span>
+        </div>
         {/* ── Step 0 · address ─────────────────────────────────────────── */}
         {step === 0 && (
           <div>
@@ -615,6 +756,66 @@ export default function ProjectPlannerClient() {
                     Pick the exact address from the suggestions. You can change it on the next
                     screen if the photo isn&rsquo;t your house.
                   </p>
+                )}
+
+                {/* ALWAYS-AVAILABLE ESCAPE HATCH.
+                    The suggestion list can come back empty for reasons that have
+                    nothing to do with the address being wrong: the daily
+                    Autocomplete quota is spent, the network blipped, or Google
+                    simply has no record of a new-construction address. In every
+                    one of those cases the visitor sees a search box that answers
+                    nothing, with no way forward - a failed lookup rendering as
+                    "no such house". Measured 2026-12-02: with the per-day quota
+                    exhausted the element logged a network error to the console
+                    and showed the visitor nothing at all.
+
+                    Rather than try to detect each failure, the typed path is
+                    offered unconditionally. It is the same path the key-absent
+                    mode uses, and the address is confirmed with the visitor
+                    before anyone drives out either way. */}
+                {!manual && (
+                  <p className="pp-note">
+                    <button type="button" className="pp-linkbtn" onClick={() => setManual(true)}>
+                      Can&rsquo;t find your address? Type it in instead.
+                    </button>
+                  </p>
+                )}
+
+                {manual && (
+                  <div className="pp-manual">
+                    <label className="pp-label" htmlFor={typedId}>
+                      Property address
+                    </label>
+                    <input
+                      id={typedId}
+                      className="pp-input pp-input-block"
+                      autoComplete="street-address"
+                      placeholder="Street address, town, ZIP"
+                      value={typedAddress}
+                      onChange={(e) => setTypedAddress(e.target.value)}
+                    />
+                    <p className="pp-note">
+                      Include the house number. We&rsquo;ll confirm the address with you before
+                      anyone comes out.
+                    </p>
+                    <div className="pp-actions pp-actions-end">
+                      <button
+                        className="pp-btn"
+                        disabled={typedAddress.trim().length < 8}
+                        onClick={() => {
+                          setConfirmed({
+                            formattedAddress: typedAddress.trim(),
+                            location: { lat: 0, lng: 0 },
+                            inServiceArea: true,
+                          })
+                          setPano({ state: 'none' })
+                          setStep(2)
+                        }}
+                      >
+                        Continue
+                      </button>
+                    </div>
+                  </div>
                 )}
               </>
             )}
@@ -721,7 +922,10 @@ export default function ProjectPlannerClient() {
                     className={`pp-choice${answers.project === p.v ? ' is-on' : ''}`}
                     onClick={() => {
                       setAnswers({ ...EMPTY_ANSWERS, project: p.v })
-                      setStep(3)
+                      // Explicit, not go(1): hasDetailStep still holds the
+                      // PREVIOUS project on this click, so navigating by it
+                      // would send 'Planning ahead' to an empty detail card.
+                      setStep(p.v === 'Planning ahead' ? 4 : 3)
                     }}
                   >
                     <strong>{p.v}</strong>
@@ -748,7 +952,6 @@ export default function ProjectPlannerClient() {
               {answers.project === 'Siding replacement' && 'Which parts of the exterior?'}
               {answers.project === 'Possible storm damage' && 'What happened, and when?'}
               {answers.project === 'Roof or siding repair' && 'What are you seeing?'}
-              {answers.project === 'Planning ahead' && 'What matters most, and when?'}
             </h2>
             <p className="pp-sub">
               Rough answers are fine. We&rsquo;re not diagnosing anything from here — this just
@@ -799,23 +1002,6 @@ export default function ProjectPlannerClient() {
               />
             )}
 
-            {answers.project === 'Planning ahead' && (
-              <>
-                <RadioGroup
-                  legend="Timing"
-                  options={TIMING}
-                  value={answers.timing}
-                  onPick={(v) => setAnswers((a) => ({ ...a, timing: v }))}
-                />
-                <CheckGroup
-                  legend="What matters most"
-                  options={PRIORITIES}
-                  selected={answers.priorities}
-                  onToggle={(v) => toggle('priorities', v)}
-                />
-              </>
-            )}
-
             <label className="pp-notsure">
               <input
                 type="checkbox"
@@ -828,18 +1014,57 @@ export default function ProjectPlannerClient() {
             </label>
 
             <div className="pp-actions">
-              <button className="pp-btn-ghost" onClick={() => setStep(2)}>
+              <button className="pp-btn-ghost" onClick={() => go(-1)}>
                 Back
               </button>
-              <button className="pp-btn" disabled={!branchReady} onClick={() => setStep(4)}>
-                Review and continue
+              <button className="pp-btn" disabled={!branchReady} onClick={() => go(1)}>
+                Continue
               </button>
             </div>
           </div>
         )}
 
-        {/* ── Step 4 · summary + estimate request ─────────────────────── */}
+        {/* ── Step 4 · timing and priorities ──────────────────────────
+            Reference card 07. Asked of EVERY path now, not just the
+            planning-ahead branch where these two questions used to live. */}
         {step === 4 && confirmed && (
+          <div>
+            <HomeAttachment confirmed={confirmed} pano={pano} />
+            <h2 className="pp-h2" tabIndex={-1} ref={headingRef}>
+              What matters most?
+            </h2>
+            <p className="pp-sub">
+              Rough answers are fine. This helps us understand your timing and what you value.
+            </p>
+
+            <RadioGroup
+              legend="When are you thinking?"
+              options={TIMING}
+              value={answers.timing}
+              onPick={(v) => setAnswers((a) => ({ ...a, timing: v }))}
+            />
+            <CheckGroup
+              legend="What matters most"
+              options={PRIORITIES}
+              selected={answers.priorities}
+              onToggle={(v) => toggle('priorities', v)}
+            />
+
+            <div className="pp-actions">
+              <button className="pp-btn-ghost" onClick={() => go(-1)}>
+                Back
+              </button>
+              {/* Deliberately NOT gated. Timing and priorities are useful, not
+                  required; a visitor who skips them still gets a visit. */}
+              <button className="pp-btn" onClick={() => go(1)}>
+                Review my project
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* ── Step 5 · summary + estimate request ─────────────────────── */}
+        {step === 5 && confirmed && (
           <div>
             <HomeAttachment confirmed={confirmed} pano={pano} />
             <h2 className="pp-h2" tabIndex={-1} ref={headingRef}>
@@ -874,19 +1099,35 @@ export default function ProjectPlannerClient() {
             </div>
 
             <div className="pp-actions">
-              <button className="pp-btn-ghost" onClick={() => setStep(3)}>
+              <button className="pp-btn-ghost" onClick={() => go(-1)}>
                 Back
               </button>
             </div>
           </div>
         )}
+        <div className="pp-sig">
+          <span>
+            <strong>Good Guys Contracting</strong> · Licensed &amp; insured · Nassau &amp; Suffolk
+          </span>
+          <a href={PHONE_HREF}>
+            Need help? <strong>{PHONE_DISPLAY}</strong>
+          </a>
+        </div>
       </section>
+      </div>
 
       <footer className="pp-foot">
-        <p>
-          Good Guys Contracting · Licensed and insured · Nassau &amp; Suffolk, Long Island
+        <div className="pp-dots" role="presentation">
+          {visibleSteps.map((s, i) => (
+            <i key={s} className={i === pos ? 'on' : i < pos ? 'done' : ''} />
+          ))}
+        </div>
+        <p className="pp-foot-meta">
+          {MAPS_KEY && <span>Address lookup and street-level imagery by Google. </span>}
+          <span>
+            {pad(pos + 1)} / {pad(total)}
+          </span>
         </p>
-        {MAPS_KEY && <p className="pp-dim">Address lookup and street-level imagery by Google.</p>}
       </footer>
     </main>
   )
@@ -934,7 +1175,10 @@ function CheckGroup({
   return (
     <fieldset className="pp-fieldset">
       <legend className="pp-legend">{legend}</legend>
-      <div className="pp-grid">
+      {/* pp-grid2, NOT pp-grid. pp-grid is the PAGE's two-column editorial
+          layout; reusing that name here put every option group into a
+          1fr/460px split with page-sized gaps inside the card. */}
+      <div className="pp-grid2">
         {options.map((o) => (
           <label key={o} className={`pp-check${selected.includes(o) ? ' is-on' : ''}`}>
             <input type="checkbox" checked={selected.includes(o)} onChange={() => onToggle(o)} />
@@ -960,7 +1204,10 @@ function RadioGroup({
   return (
     <fieldset className="pp-fieldset">
       <legend className="pp-legend">{legend}</legend>
-      <div className="pp-grid">
+      {/* pp-grid2, NOT pp-grid. pp-grid is the PAGE's two-column editorial
+          layout; reusing that name here put every option group into a
+          1fr/460px split with page-sized gaps inside the card. */}
+      <div className="pp-grid2">
         {options.map((o) => (
           <label key={o} className={`pp-check${value === o ? ' is-on' : ''}`}>
             <input
@@ -983,135 +1230,206 @@ function RadioGroup({
 function PlannerStyles() {
   return (
     <style>{`
-/* DARK-MODE DEFENCE. This page is a light-only design (cream ground, hardcoded
-   light colors in :root below) but it never SAID so, and a browser defaults to
-   "whatever the OS wants". On a visitor whose OS is in dark mode Chrome then
-   draws every UA-rendered surface dark: native checkbox and radio fills, the
-   caret, selection colors, scrollbars.
+/* DARK-MODE DEFENCE. The card and every control on it are a light design, but
+   the page never SAID so, and a browser defaults to "whatever the OS wants".
+   On a visitor whose OS is in dark mode Chrome then draws every UA-rendered
+   surface dark: native checkbox and radio fills, the caret, selection colors.
 
    Google's <gmp-place-autocomplete> is the worst case and the reason this rule
    exists. It declares color-scheme: light dark ON ITSELF, so on a dark-mode
    visitor it rendered as a solid black bar (rgb(19,19,20), white text) sitting
-   on the cream card, with the suggestion dropdown to match. Because the element
-   sets the property on itself, declaring it on :root does NOT reach it --
-   measured on the live page 2026-12-02, root-level had no effect and the
-   element-level rule fixed it immediately. So it needs its own rule; do not
-   delete the second line thinking the first covers it.
+   on the card, with the suggestion dropdown to match. Because the element sets
+   the property on itself, declaring it on :root does NOT reach it -- measured
+   on the live page 2026-12-02, root-level had no effect and the element-level
+   rule fixed it immediately. So it needs its own rule; do not delete the
+   second line thinking the first covers it.
 
    Invisible in local QA because Playwright defaults to a LIGHT color scheme,
-   so the test browser was not the browser a visitor uses. Caught only by
-   opening the deployed page in a real dark-mode Chrome. */
+   so the test browser was not the browser a visitor uses. */
 :root{color-scheme:light}
 gmp-place-autocomplete{color-scheme:light}
-.pp{--ink:#171717;--muted:#5f6b66;--line:#e2e6e3;--paper:#fff;--ground:#f6f5f1;--accent:#1f5c4a;--accent-soft:#e9f1ed;--flag:#8a6a2f;
-  max-width:860px;margin:0 auto;padding:22px 20px 60px;color:var(--ink);
-  font-family:Lato,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;background:var(--ground)}
+
+.pp{
+  --ink:#191919;--charcoal:#2f2f2f;--gray:#686868;--line:#dadada;
+  --orange:#f16b2b;--paper:#f7f7f5;--white:#fff;--soft:#fdf0e9;
+  --display:"Cormorant Garamond",Georgia,serif;
+  --body:Lato,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;
+  background:var(--charcoal);color:var(--white);font-family:var(--body);min-height:100vh
+}
 .pp *{box-sizing:border-box}
 .pp-sr{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
-.pp-top{display:flex;justify-content:space-between;align-items:baseline;gap:14px;padding-bottom:16px;border-bottom:1px solid var(--line)}
-.pp-brand{font-family:Montserrat,sans-serif;font-weight:700;letter-spacing:.02em;font-size:15px}
-.pp-top-note,.pp-dim{color:var(--muted);font-size:12.5px}
-.pp-intro{padding:26px 0 20px}
-.pp-eyebrow{margin:0;font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:var(--accent);font-weight:700}
-.pp-h1{font-family:"Cormorant Garamond",Georgia,serif;font-weight:500;font-size:clamp(28px,4.4vw,42px);line-height:1.08;letter-spacing:-.02em;margin:10px 0 10px}
-.pp-sub{margin:0 0 20px;color:var(--muted);max-width:60ch;line-height:1.55}
-.pp-progress-wrap{margin-bottom:14px}
-.pp-step-meta{display:flex;justify-content:space-between;gap:12px;font-size:12.5px;color:var(--muted);margin-bottom:8px}
-.pp-progress{height:4px;background:#e7ebe8;border-radius:99px;overflow:hidden}
-/* scaleX rather than width: animating width relayouts the bar on every frame.
-   transform-origin pins the growth to the left edge. */
-.pp-progress>span{display:block;height:100%;width:100%;background:var(--accent);border-radius:99px;transform-origin:left center;transition:transform .22s ease}
-.pp-card{background:var(--paper);border:1px solid var(--line);border-radius:16px;padding:26px}
-.pp-h2{font-family:"Cormorant Garamond",Georgia,serif;font-weight:500;font-size:clamp(23px,3.1vw,31px);line-height:1.14;letter-spacing:-.015em;margin:0 0 8px}
+
+/* ── top bar ─────────────────────────────────────────────────────────── */
+.pp-nav{background:var(--white);display:flex;align-items:center;justify-content:space-between;gap:16px;padding:14px 28px}
+.pp-nav-logo{height:42px;width:auto;display:block}
+.pp-nav-tel{color:var(--ink);text-decoration:none;font-size:13px;letter-spacing:.02em}
+.pp-nav-tel strong{color:var(--orange)}
+
+.pp-bar{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:18px;padding:18px 28px 0}
+.pp-crumb{margin:0;font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:#c9c9c9;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.pp-crumb-root{font-weight:900;color:var(--white)}
+.pp-crumb-sep{color:#777}
+.pp-rail{width:min(200px,24vw);height:2px;background:#4a4a4a;border-radius:99px;overflow:hidden}
+/* scaleX, not width: animating width re-lays-out the bar every frame. */
+.pp-rail>span{display:block;height:100%;width:100%;background:var(--orange);transform-origin:left;transition:transform .25s ease}
+.pp-noob{margin:0;justify-self:end;font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:#c9c9c9}
+
+/* ── two-column body ─────────────────────────────────────────────────── */
+.pp-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,460px);gap:clamp(24px,5vw,72px);align-items:start;padding:clamp(28px,6vh,76px) 28px 40px;max-width:1360px;margin:0 auto}
+.pp-left{min-width:0;padding-top:8px}
+.pp-eyebrow{display:flex;align-items:center;gap:10px;margin:0 0 14px;font-size:11px;font-weight:900;letter-spacing:.16em;text-transform:uppercase;color:#e7e7e7}
+.pp-eyebrow i{display:block;width:26px;height:2px;background:var(--orange)}
+.pp-h1{font-family:var(--display);font-weight:500;font-size:clamp(34px,4.6vw,58px);line-height:1.04;letter-spacing:-.015em;margin:0 0 16px;color:var(--white)}
+.pp-lede{margin:0 0 26px;color:#cfcfcf;font-size:15px;line-height:1.6;max-width:46ch}
+.pp-anchor{margin:0 0 18px;position:relative;max-width:420px;border-radius:2px;overflow:hidden;background:#3a3a3a}
+.pp-anchor img{display:block;width:100%;aspect-ratio:16/10;object-fit:cover}
+.pp-anchor figcaption{position:absolute;left:0;bottom:0;right:0;padding:10px 12px;font-size:10.5px;font-weight:900;letter-spacing:.14em;text-transform:uppercase;color:#fff;background:linear-gradient(to top,rgba(0,0,0,.62),rgba(0,0,0,0))}
+.pp-ticks{list-style:none;margin:0 0 14px;padding:0;display:flex;flex-wrap:wrap;gap:18px;font-size:12.5px;color:#d8d8d8}
+.pp-ticks li::before{content:"✓";color:var(--orange);font-weight:900;margin-right:7px}
+.pp-call{margin:0;font-size:13px;color:#cfcfcf}
+.pp-call a{color:var(--white);font-weight:900;text-decoration:none}
+
+/* ── the card ────────────────────────────────────────────────────────── */
+.pp-card{background:var(--white);color:var(--ink);border-radius:2px;padding:26px 28px 20px;box-shadow:0 24px 60px rgba(0,0,0,.26);min-width:0}
+.pp-card-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-bottom:12px;border-bottom:1px solid var(--line);margin-bottom:20px}
+.pp-kicker{font-size:10.5px;font-weight:900;letter-spacing:.14em;text-transform:uppercase;color:var(--ink)}
+.pp-count{font-size:11px;font-weight:900;letter-spacing:.1em;color:var(--orange)}
+.pp-h2{font-family:var(--display);font-weight:500;font-size:clamp(25px,2.9vw,33px);line-height:1.12;letter-spacing:-.015em;margin:0 0 8px;color:var(--ink)}
 .pp-h2:focus{outline:none}
-/* The step heading takes programmatic focus on every step change so a keyboard
-   or screen-reader user lands where the content changed. Keep the ring, but
-   inline-block so it hugs the words instead of drawing a box the full width of
-   the card, which reads as an input field rather than a focus cue. */
-.pp-h2:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radius:3px;display:inline-block}
-.pp-label{display:block;font-weight:700;font-size:12.5px;margin-bottom:6px}
-.pp-input{border:1px solid var(--line);border-radius:10px;padding:12px 13px;font:inherit;background:#fff;color:var(--ink)}
+/* Inline-block so the focus ring hugs the words instead of drawing a
+   full-width box that reads as an input field. */
+.pp-h2:focus-visible{outline:2px solid var(--orange);outline-offset:3px;border-radius:3px;display:inline-block}
+.pp-sub{margin:0 0 18px;color:var(--gray);font-size:13.5px;line-height:1.55}
+.pp-label{display:block;font-weight:900;font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;margin-bottom:7px;color:var(--ink)}
+.pp-input{border:1px solid var(--line);border-radius:2px;padding:13px;font:inherit;background:var(--white);color:var(--ink)}
 .pp-input-block{display:block;width:100%}
-.pp-input:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
-.pp-ac{min-height:46px}
+.pp-input:focus-visible{outline:2px solid var(--orange);outline-offset:1px}
+.pp-ac{min-height:48px}
 .pp-ac gmp-place-autocomplete{width:100%;display:block}
-.pp-note{font-size:12.5px;color:var(--muted);margin:10px 0 0;line-height:1.5}
-.pp-note-flag{border:1px solid #e3d5b4;background:#fbf6ec;color:#6b5527;padding:11px 13px;border-radius:10px;margin-top:14px;font-size:13px;line-height:1.5}
-.pp-photo-card{margin:18px 0 0;border:1px solid var(--line);border-radius:14px;overflow:hidden;background:#eef1ee}
-.pp-photo{display:block;width:100%;height:auto;aspect-ratio:8/5;object-fit:cover}
-.pp-photo-ph{min-height:220px;display:grid;place-items:center;text-align:center;padding:28px;color:var(--muted)}
-.pp-photo-ph b{display:block;color:var(--ink);margin-bottom:6px;font-size:15px}
-.pp-photo-ph span{display:block;max-width:46ch;font-size:13px;line-height:1.55}
-.pp-photo-meta{padding:12px 14px;background:#fff;display:flex;justify-content:space-between;gap:12px;align-items:center;font-size:13px;border-top:1px solid var(--line)}
-.pp-photo-meta b{display:block}
-.pp-photo-meta span{color:var(--muted);font-size:12px}
-.pp-warn{margin:0;padding:10px 14px;background:#fbf6ec;color:#6b5527;font-size:12.5px;border-top:1px solid #efe4cd;line-height:1.5}
-.pp-attach{position:relative;display:grid;grid-template-columns:148px minmax(0,1fr);gap:14px;align-items:center;margin:0 0 24px;padding:11px;border:1px solid var(--line);border-radius:13px;background:#fafbf9}
-.pp-clip{position:absolute;right:11px;top:9px;font-size:16px;color:var(--accent);transform:rotate(32deg)}
-.pp-attach-thumb{height:92px;border-radius:9px;overflow:hidden;background:#e9eeeb;display:grid;place-items:center}
-.pp-attach-thumb img{width:100%;height:100%;object-fit:cover;display:block}
-.pp-attach-none{font-size:11.5px;color:var(--muted);text-align:center;padding:8px;line-height:1.4}
-.pp-attach-copy{padding-right:26px;min-width:0}
-.pp-attach-copy b{display:block;font-size:13.5px;line-height:1.35}
-.pp-attach-copy span{display:block;color:var(--muted);font-size:11.5px;margin-top:3px}
-.pp-fieldset{border:0;padding:0;margin:0 0 18px;min-width:0}
-.pp-legend{font-size:11.5px;text-transform:uppercase;letter-spacing:.11em;color:var(--muted);font-weight:700;padding:0;margin-bottom:9px}
-.pp-choices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:11px}
-.pp-choice{border:1px solid var(--line);background:#fff;border-radius:13px;text-align:left;padding:15px;min-height:88px;color:var(--ink);cursor:pointer;font:inherit;transition:border-color .14s,transform .14s}
-.pp-choice:hover{border-color:#9bb5ab;transform:translateY(-1px)}
-.pp-choice:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-.pp-choice.is-on{border-color:var(--accent);background:var(--accent-soft)}
-.pp-choice strong{display:block;font-size:14.5px;margin-bottom:4px}
-.pp-choice small{display:block;color:var(--muted);font-size:12.5px;line-height:1.45}
-.pp-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
-.pp-check{display:flex;align-items:flex-start;gap:9px;border:1px solid var(--line);border-radius:11px;padding:12px;background:#fff;cursor:pointer;font-size:13.5px;line-height:1.4}
-.pp-check:hover{border-color:#9bb5ab}
-.pp-check.is-on{border-color:var(--accent);background:var(--accent-soft)}
-.pp-check input{accent-color:var(--accent);margin:2px 0 0;flex:0 0 auto}
-.pp-check:focus-within{outline:2px solid var(--accent);outline-offset:2px}
-.pp-notsure{display:flex;align-items:flex-start;gap:9px;margin:4px 0 0;padding:12px;border:1px dashed #b9c6c0;border-radius:11px;background:#fafbf9;font-size:13.5px;cursor:pointer;line-height:1.45}
-.pp-notsure input{accent-color:var(--accent);margin:2px 0 0;flex:0 0 auto}
-.pp-actions{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-top:24px;padding-top:18px;border-top:1px solid #eceeeb}
-.pp-actions-end{justify-content:flex-end}
-.pp-btn{border:0;border-radius:10px;background:var(--accent);color:#fff;padding:12px 19px;font:inherit;font-weight:700;cursor:pointer}
-.pp-btn:hover{background:#17493a}
-.pp-btn:disabled{opacity:.42;cursor:not-allowed}
-.pp-btn:focus-visible,.pp-btn-ghost:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-.pp-btn-ghost{background:none;border:1px solid var(--line);border-radius:10px;color:var(--ink);padding:11px 16px;font:inherit;cursor:pointer}
-.pp-btn-ghost:hover{background:#f3f6f4}
-.pp-summary{margin:0 0 20px;border:1px solid var(--line);border-radius:13px;overflow:hidden;background:#fafbf9}
-.pp-summary-row{display:grid;grid-template-columns:150px minmax(0,1fr);gap:14px;padding:12px 15px;border-top:1px solid var(--line)}
-.pp-summary-row:first-child{border-top:0}
-.pp-summary dt{color:var(--muted);font-size:11.5px;text-transform:uppercase;letter-spacing:.09em;font-weight:700;padding-top:2px}
-.pp-summary dd{margin:0;font-size:14px;line-height:1.5}
-.pp-ask{border:1px solid #c9d7d1;background:#f3f8f5;border-radius:14px;padding:18px 19px;margin-bottom:20px}
-.pp-ask h3{font-family:"Cormorant Garamond",Georgia,serif;font-weight:500;font-size:21px;margin:0 0 7px;line-height:1.2}
-.pp-ask p{margin:0;font-size:13.5px;color:#415049;line-height:1.6;max-width:62ch}
+.pp-note{font-size:12px;color:var(--gray);margin:9px 0 0;line-height:1.5}
+.pp-note-flag{border:1px solid #e8cdb8;background:var(--soft);color:#8a4a1f;padding:11px 13px;border-radius:2px;margin-top:13px;font-size:12.5px;line-height:1.5}
+
+.pp-linkbtn{background:none;border:0;padding:0;font:inherit;font-size:12px;color:var(--orange);text-decoration:underline;cursor:pointer}
+.pp-linkbtn:focus-visible{outline:2px solid var(--orange);outline-offset:2px;border-radius:2px}
+.pp-manual{margin-top:14px;padding-top:14px;border-top:1px solid var(--line)}
+
+.pp-photo-card{margin:0 0 16px;border:1px solid var(--line);border-radius:2px;overflow:hidden}
+.pp-photo{display:block;width:100%;aspect-ratio:8/5;object-fit:cover}
+.pp-photo-ph{min-height:150px;display:grid;place-items:center;text-align:center;padding:26px;color:var(--gray);background:var(--paper)}
+/* Target the ELEMENTS, not invented class names. The markup here is a bare
+   <b> and <span> inside a div; a rule written against .pp-photo-addr /
+   .pp-photo-src matches nothing, both stay inline, and the address runs
+   straight into the copyright as "...NY 11757, USA(c) 2026 Google". */
+.pp-photo-meta{padding:10px 12px;border-top:1px solid var(--line);background:var(--paper)}
+.pp-photo-meta b{display:block;font-weight:900;font-size:12.5px;line-height:1.35}
+.pp-photo-meta span{display:block;color:var(--gray);font-size:11px;margin-top:3px}
+.pp-photo-ph b{display:block;font-weight:900;font-size:13px;margin-bottom:6px}
+.pp-photo-ph span{display:block;font-size:12px;line-height:1.5}
+
+.pp-fieldset{border:0;padding:0;margin:0 0 16px}
+.pp-legend{font-weight:900;font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;margin-bottom:9px;color:var(--ink)}
+.pp-choices{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:9px}
+.pp-choice{text-align:left;background:var(--white);border:1px solid var(--line);border-radius:2px;padding:12px 13px;cursor:pointer;font:inherit;color:var(--ink);transition:border-color .14s ease,background .14s ease}
+.pp-choice strong{display:block;font-size:13.5px;font-weight:700}
+.pp-choice small{display:block;color:var(--gray);font-size:11.5px;margin-top:2px;line-height:1.4}
+.pp-choice:hover{border-color:#b9b9b9}
+.pp-choice.is-on{border-color:var(--orange);background:var(--soft)}
+.pp-choice:focus-visible{outline:2px solid var(--orange);outline-offset:2px}
+
+.pp-grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:9px}
+.pp-check{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--line);border-radius:2px;padding:11px 12px;cursor:pointer;font-size:13px;line-height:1.35}
+.pp-check:hover{border-color:#b9b9b9}
+.pp-check input{accent-color:var(--orange);margin:2px 0 0;flex:0 0 auto}
+.pp-check:has(input:checked){border-color:var(--orange);background:var(--soft)}
+.pp-notsure{display:flex;gap:10px;align-items:flex-start;margin:14px 0 0;font-size:13px;color:var(--ink);cursor:pointer;line-height:1.35}
+.pp-notsure input{accent-color:var(--orange);margin:2px 0 0;flex:0 0 auto}
+
+.pp-summary{border:1px solid var(--line);border-radius:2px;overflow:hidden;margin:0 0 16px}
+.pp-summary div{display:grid;grid-template-columns:minmax(96px,30%) 1fr;gap:12px;padding:10px 13px;font-size:12.5px;border-bottom:1px solid var(--line)}
+.pp-summary div:last-child{border-bottom:0}
+.pp-summary dt{margin:0;font-weight:900;font-size:10.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--gray)}
+.pp-summary dd{margin:0}
 .pp-form{margin-bottom:4px}
-.pp-foot{padding:22px 0 0;text-align:center;color:var(--muted);font-size:12px;line-height:1.6}
-.pp-foot p{margin:0 0 4px}
+
+.pp-actions{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:20px;padding-top:16px;border-top:1px solid var(--line);flex-wrap:wrap}
+.pp-actions-end{justify-content:flex-end}
+.pp-btn{background:var(--orange);color:#fff;border:0;border-radius:2px;padding:13px 20px;font:inherit;font-weight:900;font-size:13px;cursor:pointer;transition:background .14s ease}
+.pp-btn:hover:not(:disabled){background:#dd5a1d}
+.pp-btn:disabled{background:#e7ded9;color:#a69c96;cursor:not-allowed}
+.pp-btn-ghost{background:var(--white);color:var(--ink);border:1px solid var(--line);border-radius:2px;padding:12px 17px;font:inherit;font-size:13px;cursor:pointer}
+.pp-btn-ghost:hover{border-color:#b9b9b9}
+.pp-btn:focus-visible,.pp-btn-ghost:focus-visible{outline:2px solid var(--orange);outline-offset:2px}
+
+.pp-sig{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-top:16px;padding-top:12px;border-top:1px solid var(--line);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--gray)}
+.pp-sig a{color:var(--orange);text-decoration:none;font-weight:900}
+
+.pp-foot{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;padding:0 28px 34px;max-width:1360px;margin:0 auto}
+.pp-dots{display:flex;gap:6px}
+.pp-dots i{width:7px;height:7px;border-radius:99px;background:#5a5a5a;display:block;transition:width .2s ease,background .2s ease}
+.pp-dots i.done{background:#8a8a8a}
+.pp-dots i.on{width:22px;background:var(--orange)}
+.pp-foot-meta{margin:0;font-size:11px;color:#a8a8a8;letter-spacing:.06em}
+
+/* The Google autocomplete element is mounted imperatively into this slot.
+   Width rule lives on the parent .pp-ac so the slot itself stays an empty
+   React-owned node. */
+.pp-ac-slot{display:block}
+
+/* Street-view-far warning on the confirm step. */
+.pp-warn{margin:9px 0 0;font-size:12px;line-height:1.5;color:#8a4a1f;background:var(--soft);border:1px solid #e8cdb8;border-radius:2px;padding:10px 12px}
+
+/* Summary rows on the final step (reference card 08). */
+.pp-summary-row{display:grid;grid-template-columns:minmax(96px,30%) 1fr;gap:12px;padding:10px 13px;font-size:12.5px;border-bottom:1px solid var(--line)}
+.pp-summary-row:last-child{border-bottom:0}
+.pp-summary-row dt{margin:0;font-weight:900;font-size:10.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--gray)}
+.pp-summary-row dd{margin:0}
+.pp-ask{background:var(--paper);border-radius:2px;padding:14px 15px;margin:0 0 16px}
+.pp-ask h3{margin:0 0 6px;font-size:13px;font-weight:900}
+.pp-ask p{margin:0;font-size:12.5px;color:var(--gray);line-height:1.55}
+
+/* The paper-clipped card that carries the confirmed home through later steps. */
+.pp-attach{position:relative;display:flex;gap:12px;align-items:center;border:1px solid var(--line);border-radius:2px;padding:10px;margin:0 0 16px;background:var(--paper)}
+.pp-clip{position:absolute;top:-9px;right:12px;font-size:15px;color:#b4b4b4;line-height:1}
+.pp-attach-thumb{flex:0 0 86px;height:58px;border-radius:2px;overflow:hidden;background:#e9ebe9;display:grid;place-items:center}
+.pp-attach-thumb img{width:100%;height:100%;object-fit:cover;display:block}
+.pp-attach-none{font-size:9.5px;text-align:center;color:var(--gray);padding:0 4px;line-height:1.25}
+.pp-attach-copy{min-width:0;font-size:12px}
+/* The markup is <b> and <span>, not <strong>. A rule written against
+   .pp-attach-copy strong matches nothing and the address runs straight into
+   the confirmation line as "...NY 11757Confirmed by address". */
+.pp-attach-copy b{display:block;font-weight:900;font-size:12.5px;line-height:1.3}
+.pp-attach-copy span{display:block;color:var(--gray);font-size:11px;margin-top:2px;line-height:1.3}
+
 /* THE FORM OWNS THE BOTTOM OF THE SCREEN (GhlForm rule 4). GhlForm sets
    data-gg-form-visible on <html> while a form is on screen; each page stands
-   its own fixed furniture down off that attribute. Measured here on a 390x844
-   viewport before this rule existed: the RootLogic FAB (#effvit-cl-widget,
-   z-index 999990, 64x64 at top 762) overlapped the bottom 70px of the form
-   iframe — the band the Submit button sits in. Same line as
-   hardie-estimate.css, hardie-estimate-v2.css and james-hardie.css. */
+   its own fixed furniture down off that attribute. Measured on a 390x844
+   viewport: the RootLogic FAB (#effvit-cl-widget, z-index 999990, 64x64) sat
+   over the bottom 70px of the form iframe, the band the Submit button sits in.
+   Same line as hardie-estimate.css and james-hardie.css. */
 html[data-gg-form-visible="1"] #effvit-cl-widget{display:none!important}
+
+@media(max-width:960px){
+  .pp-grid{grid-template-columns:1fr;padding-top:26px}
+  .pp-bar{grid-template-columns:1fr;gap:10px}
+  .pp-noob{justify-self:start}
+  .pp-rail{width:100%}
+  .pp-anchor{max-width:none}
+}
 @media(max-width:620px){
-  .pp{padding:14px 13px 44px}
-  .pp-card{padding:19px}
-  .pp-choices,.pp-grid{grid-template-columns:1fr}
-  .pp-attach{grid-template-columns:104px minmax(0,1fr);gap:11px}
-  .pp-attach-thumb{height:74px}
-  .pp-summary-row{grid-template-columns:1fr;gap:3px}
-  .pp-actions{gap:10px}
+  .pp-nav{padding:12px 16px}
+  .pp-nav-logo{height:34px}
+  .pp-nav-tel{font-size:12px}
+  .pp-bar{padding:14px 16px 0}
+  .pp-grid{padding:20px 16px 30px;gap:22px}
+  .pp-card{padding:20px 17px 16px}
+  .pp-choices,.pp-grid2{grid-template-columns:1fr}
+  .pp-actions{gap:9px}
   .pp-btn,.pp-btn-ghost{flex:1 1 auto;text-align:center}
+  .pp-foot{padding:0 16px 26px}
 }
 @media(prefers-reduced-motion:reduce){
-  .pp-progress>span{transition:none}
+  .pp-rail>span,.pp-dots i{transition:none}
   .pp-btn,.pp-btn-ghost,.pp-check,.pp-choice{transition:none}
-  .pp-choice:hover{transform:none}
 }
     `}</style>
   )
