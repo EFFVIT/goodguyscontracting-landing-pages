@@ -63,7 +63,7 @@ const PLACE_FIELDS = ['formattedAddress', 'location', 'addressComponents'] as co
 // Nassau + Suffolk bias, as a RECTANGLE.
 //
 // Used as locationBias rather than locationRestriction on purpose: the service
-// area should be favoured, but a valid address outside it must stay selectable,
+// area should be favored, but a valid address outside it must stay selectable,
 // and locationRestriction would make an off-Island address impossible to pick.
 //
 // NOT a circle. The first version used a 60,000 m circle and every single
@@ -271,7 +271,7 @@ function inNassauOrSuffolk(components: Array<{ longText?: string; types?: string
 // estimator gets an address they cannot visit.
 //
 // Checked on the address COMPONENTS rather than by parsing formattedAddress,
-// because the string is localised and reorderable while the component types are
+// because the string is localized and reorderable while the component types are
 // not (H-41 — match the identifier the system guarantees, never the label).
 // addressComponents is already in the Essentials field mask, so this costs
 // nothing extra.
@@ -983,6 +983,26 @@ function RadioGroup({
 function PlannerStyles() {
   return (
     <style>{`
+/* DARK-MODE DEFENCE. This page is a light-only design (cream ground, hardcoded
+   light colors in :root below) but it never SAID so, and a browser defaults to
+   "whatever the OS wants". On a visitor whose OS is in dark mode Chrome then
+   draws every UA-rendered surface dark: native checkbox and radio fills, the
+   caret, selection colors, scrollbars.
+
+   Google's <gmp-place-autocomplete> is the worst case and the reason this rule
+   exists. It declares color-scheme: light dark ON ITSELF, so on a dark-mode
+   visitor it rendered as a solid black bar (rgb(19,19,20), white text) sitting
+   on the cream card, with the suggestion dropdown to match. Because the element
+   sets the property on itself, declaring it on :root does NOT reach it --
+   measured on the live page 2026-12-02, root-level had no effect and the
+   element-level rule fixed it immediately. So it needs its own rule; do not
+   delete the second line thinking the first covers it.
+
+   Invisible in local QA because Playwright defaults to a LIGHT color scheme,
+   so the test browser was not the browser a visitor uses. Caught only by
+   opening the deployed page in a real dark-mode Chrome. */
+:root{color-scheme:light}
+gmp-place-autocomplete{color-scheme:light}
 .pp{--ink:#171717;--muted:#5f6b66;--line:#e2e6e3;--paper:#fff;--ground:#f6f5f1;--accent:#1f5c4a;--accent-soft:#e9f1ed;--flag:#8a6a2f;
   max-width:860px;margin:0 auto;padding:22px 20px 60px;color:var(--ink);
   font-family:Lato,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;background:var(--ground)}
