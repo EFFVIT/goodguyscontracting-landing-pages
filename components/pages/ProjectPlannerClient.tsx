@@ -134,11 +134,11 @@ type Pano =
 
 type Answers = {
   project: string
-  roofAreas: string[]
-  exteriorSections: string[]
-  stormWhat: string
-  stormWhen: string
-  repairWhat: string
+  roofScope: string
+  roofReason: string
+  skylights: string
+  solarPanels: string
+  sidingScope: string
   timing: string
   priorities: string[]
   notSure: boolean
@@ -146,71 +146,84 @@ type Answers = {
 
 const EMPTY_ANSWERS: Answers = {
   project: '',
-  roofAreas: [],
-  exteriorSections: [],
-  stormWhat: '',
-  stormWhen: '',
-  repairWhat: '',
+  roofScope: '',
+  roofReason: '',
+  skylights: '',
+  solarPanels: '',
+  sidingScope: '',
   timing: '',
   priorities: [],
   notSure: false,
 }
 
 const PROJECTS = [
-  { v: 'Roof replacement', d: 'Plan a new roofing system for the house.' },
-  { v: 'Siding replacement', d: 'Plan a new exterior for the house.' },
-  { v: 'Possible storm damage', d: 'Something happened and it needs looking at.' },
-  { v: 'Roof or siding repair', d: 'A specific problem in one area.' },
-  { v: 'Planning ahead', d: 'Not urgent — looking at timing and materials.' },
+  { v: 'Roofing', d: 'The roof on the house \u2014 a full replacement or a repair.' },
+  { v: 'Siding', d: 'The exterior of the house \u2014 a full replacement or a repair.' },
 ]
 
-const ROOF_AREAS = [
-  'Main roof over the house',
-  'Garage',
-  'Porch, portico or overhang',
-  'Dormers',
-  'Flat or low-slope section',
-  'Addition or extension',
-]
+// ─────────────────────────────────────────────────────────────────────────────
+// CLIENT FEEDBACK, 2026-12-03. Dave Ferraro forwarded two reviews of this page
+// and the structure below is what they asked for. Recorded here because the
+// option lists look arbitrary without it.
+//
+// REMOVED, and each removal was a deliberate call rather than a trim:
+//   · 'Possible storm damage' — Jake Meier: a storm branch "sets the precedent
+//     that this is an insurance claim and we work with insurance to handle
+//     project." Storm work now arrives through roofing or siding like any
+//     other job. Nothing on this page mentions insurance.
+//   · 'Roof or siding repair' — Brogan Rivera: "why do we need a section on
+//     roof or siding repair when we can ask in siding and roofing section."
+//     Repair is now a SCOPE answer inside each trade.
+//   · 'Planning ahead' — Brogan: not worth a branch. Someone still researching
+//     answers 'No timeline' on the timing step.
+//
+// Approved by Joe 2026-12-07. Both removals narrow the funnel on purpose: a
+// visitor who wants BOTH roof and siding now has to pick one, which is the
+// one thing the client's own option list does not cover.
+// ─────────────────────────────────────────────────────────────────────────────
 
-const EXTERIOR_SECTIONS = [
-  'Front of the house',
-  'Back of the house',
-  'Both sides',
-  'Garage',
-  'Dormers or gables',
-  'Trim, soffit and fascia',
-]
+// Brogan's roofing list verbatim: "Full roof, Repair, and 'I'm not sure' are
+// the only options that matter". Single-select, because the whole roof and one
+// area are mutually exclusive answers.
+//
+// Jake asked for "areas included: need full house" — the full-house answer is
+// the first option here rather than a six-box checklist of roof areas, which
+// is what this step used to be.
+const ROOF_SCOPE = ['The whole roof', 'A repair to one area', 'I\u2019m not sure yet']
 
-const STORM_WHAT = [
-  'Shingles or siding came off',
-  'A tree or branch hit the house',
-  'Water came inside',
-  'Wind or hail went through the area',
-  'Something looks wrong but I am not sure what',
-]
-
-const STORM_WHEN = [
-  'In the last few days',
-  'Within the last few weeks',
-  'A month or more ago',
-  'I am not sure when it started',
-]
-
-const REPAIR_WHAT = [
-  'An active leak',
-  'A stain on a ceiling or wall',
-  'Missing or lifted shingles',
-  'Loose, cracked or rotted siding',
-  'Gutter, soffit or fascia',
+// Jake: "lets add a reason why they think they need a roof replacement (Age,
+// missing shingles, leak)". This is the answer that decides which estimator
+// goes and how fast, so it is asked before skylights and solar.
+const ROOF_REASON = [
+  'The roof is getting old',
+  'Shingles are missing or lifted',
+  'There is a leak',
   'Something else',
 ]
 
+// Jake: "do you have skylights?" and "do you have solar panels?". Both change
+// the scope of a roof job materially — a solar array has to come off and go
+// back on by someone else — and neither is visible in a Street View frame.
+const YES_NO_UNSURE = ['Yes', 'No', 'I\u2019m not sure']
+
+// Brogan's siding list verbatim: "Entire Home, Garage, Repair, and 'I'm not
+// sure' seem to be the only relevant options."
+const SIDING_SCOPE = [
+  'The whole house',
+  'The garage',
+  'A repair to one area',
+  'I\u2019m not sure yet',
+]
+
+// 'As soon as possible' is Jake's "need an ASAP button". It leads the list so
+// it is the first thing read, and it is a timing answer rather than a separate
+// control: one question, one place the urgency is recorded.
 const TIMING = [
+  'As soon as possible',
   'Within a couple of months',
   'Later this year',
   'Next year',
-  'No timeline — just gathering information',
+  'No timeline \u2014 just gathering information',
 ]
 
 const PRIORITIES = [
@@ -231,7 +244,7 @@ const STEP_LABELS = [
   'Confirm your home',
   'Project type',
   'Project details',
-  'Timing & priorities',
+  'Your timing',
   'Request an estimate',
 ]
 
@@ -250,7 +263,7 @@ const STORY: Array<{ h: string; p: string }> = [
     p: 'We\u2019ll use the address to help our estimator arrive prepared. Here\u2019s the Street View match we found.',
   },
   {
-    h: 'Roof, siding, or both?',
+    h: 'Roof or siding?',
     p: 'Most people come to us for one part of the exterior. If you\u2019re not sure yet, that\u2019s fine too.',
   },
   {
@@ -274,19 +287,12 @@ const STAGES = [
   'Confirm the property',
   'Tell us about the work',
   '',
-  'Timing & priorities',
+  'Your timing',
   'Request your estimate',
 ]
 
 function detailStage(project: string): string {
-  switch (project) {
-    case 'Possible storm damage':
-      return 'A little more about the project'
-    case 'Roof or siding repair':
-      return 'What are you seeing?'
-    default:
-      return 'Point us to the right areas'
-  }
+  return project === 'Siding' ? 'About the siding' : 'About the roof'
 }
 
 // THE PHONE NUMBER ON THIS PAGE MUST STAY 631-840-6299.
@@ -579,30 +585,24 @@ export default function ProjectPlannerClient() {
     setStep(0)
   }
 
-  const toggle = (key: 'roofAreas' | 'exteriorSections' | 'priorities', v: string) =>
+  // 'priorities' is the only multi-answer field left. It stays keyed rather
+  // than hardcoded so a second checkbox group costs one union member.
+  const toggle = (key: 'priorities', v: string) =>
     setAnswers((a) => ({
       ...a,
       [key]: a[key].includes(v) ? a[key].filter((x) => x !== v) : [...a[key], v],
     }))
 
-  // Does this project even HAVE a detail step? "Planning ahead" asks nothing
-  // branch-specific, so its detail card would be an empty screen. The step is
-  // skipped for that path in both directions rather than rendered blank.
-  // Assume the detail step EXISTS until the visitor picks the one project that
-  // has none. Four of the five projects have a detail step, so defaulting it
-  // true keeps the counter honest: it reads "of 6" from the first screen and
-  // only drops to 5 on the planning-ahead path. Defaulting it false instead
-  // made the total jump from 5 to 6 mid-flow, which reads as a progress bar
-  // going backwards.
-  const hasDetailStep = answers.project !== 'Planning ahead'
-
-  // The steps this particular run will actually show, in order. Everything
-  // that counts or navigates reads THIS, never a hardcoded 0-5, so the "02/05"
-  // counter can never disagree with the number of screens a visitor sees.
-  // (The reference package shipped a breadcrumb reading "STEP 4 OF 5" beside a
-  // card reading "06 / 08" on the same screen; one source of truth prevents
-  // exactly that.)
-  const visibleSteps = [0, 1, 2, ...(hasDetailStep ? [3] : []), 4, 5]
+  // Every surviving project type has a detail step, so the step list is fixed
+  // and the counter reads "of 6" from the first screen to the last.
+  //
+  // It was variable until 2026-12-03, because 'Planning ahead' asked nothing
+  // branch-specific and its detail card would have been an empty screen. That
+  // project type was removed at the client's request, which removed the only
+  // reason this was ever conditional. Everything that counts or navigates
+  // still reads THIS array rather than a hardcoded 0-5, so a future branch
+  // that skips a step cannot desynchronise the counter from the screens.
+  const visibleSteps = [0, 1, 2, 3, 4, 5]
   const positionOf = (s: number) => Math.max(0, visibleSteps.indexOf(s))
   const go = (dir: 1 | -1) => {
     const i = positionOf(step) + dir
@@ -617,18 +617,17 @@ export default function ProjectPlannerClient() {
   // Timing is NOT checked here any more. It moved to its own step, matching
   // the reference's card 07, so requiring it on the detail step would gate a
   // screen on an answer the visitor has not been asked for yet.
+  // Only SCOPE gates the step. The reason, skylights and solar questions are
+  // deliberately optional: they were added to help the estimator, and gating a
+  // visit on them would cost leads to buy detail. A visitor who answers scope
+  // and nothing else still gets an inspection.
   const branchReady = (() => {
-    if (!hasDetailStep) return true
     if (answers.notSure) return true
     switch (answers.project) {
-      case 'Roof replacement':
-        return answers.roofAreas.length > 0
-      case 'Siding replacement':
-        return answers.exteriorSections.length > 0
-      case 'Possible storm damage':
-        return !!answers.stormWhat && !!answers.stormWhen
-      case 'Roof or siding repair':
-        return !!answers.repairWhat
+      case 'Roofing':
+        return !!answers.roofScope
+      case 'Siding':
+        return !!answers.sidingScope
       default:
         return false
     }
@@ -639,12 +638,11 @@ export default function ProjectPlannerClient() {
     if (confirmed) out.push(['Property', confirmed.formattedAddress])
     if (answers.project) out.push(['Project', answers.project])
     if (answers.notSure) out.push(['Detail', 'Not sure yet — wants an inspection to find out'])
-    if (answers.roofAreas.length) out.push(['Roof areas', answers.roofAreas.join(', ')])
-    if (answers.exteriorSections.length)
-      out.push(['Exterior sections', answers.exteriorSections.join(', ')])
-    if (answers.stormWhat) out.push(['What happened', answers.stormWhat])
-    if (answers.stormWhen) out.push(['When', answers.stormWhen])
-    if (answers.repairWhat) out.push(['Problem', answers.repairWhat])
+    if (answers.roofScope) out.push(['Roof', answers.roofScope])
+    if (answers.roofReason) out.push(['Why now', answers.roofReason])
+    if (answers.skylights) out.push(['Skylights', answers.skylights])
+    if (answers.solarPanels) out.push(['Solar panels', answers.solarPanels])
+    if (answers.sidingScope) out.push(['Siding', answers.sidingScope])
     if (answers.timing) out.push(['Timing', answers.timing])
     if (answers.priorities.length) out.push(['Priorities', answers.priorities.join(', ')])
     return out
@@ -939,10 +937,11 @@ export default function ProjectPlannerClient() {
                     className={`pp-choice${answers.project === p.v ? ' is-on' : ''}`}
                     onClick={() => {
                       setAnswers({ ...EMPTY_ANSWERS, project: p.v })
-                      // Explicit, not go(1): hasDetailStep still holds the
-                      // PREVIOUS project on this click, so navigating by it
-                      // would send 'Planning ahead' to an empty detail card.
-                      setStep(p.v === 'Planning ahead' ? 4 : 3)
+                      // Both project types have a detail step, so this is a
+                      // plain advance. It stays explicit rather than go(1)
+                      // because the answer state has just been reset and the
+                      // destination is the same for every option here.
+                      setStep(3)
                     }}
                   >
                     <strong>{p.v}</strong>
@@ -965,60 +964,49 @@ export default function ProjectPlannerClient() {
           <div>
             <HomeAttachment confirmed={confirmed} pano={pano} />
             <h2 className="pp-h2" tabIndex={-1} ref={headingRef}>
-              {answers.project === 'Roof replacement' && 'Which roof areas?'}
-              {answers.project === 'Siding replacement' && 'Which exterior sections?'}
-              {answers.project === 'Possible storm damage' && 'What did you notice?'}
-              {answers.project === 'Roof or siding repair' && 'What needs a closer look?'}
+              {answers.project === 'Roofing' && 'What does the roof need?'}
+              {answers.project === 'Siding' && 'What does the siding need?'}
             </h2>
             <p className="pp-sub">
-              {answers.project === 'Possible storm damage'
-                ? 'Choose what sounds closest. We’ll take a proper look in person.'
-                : answers.project === 'Roof or siding repair'
-                  ? 'Choose anything that applies. This isn’t a diagnosis, just a helpful starting point.'
-                  : 'Select all that apply. We’ll confirm the scope when we’re at the house.'}
+              A rough answer is fine. Nobody is held to it, and we will confirm
+              the scope when we are at the house.
             </p>
 
-            {answers.project === 'Roof replacement' && (
-              <CheckGroup
-                legend="Roof areas"
-                options={ROOF_AREAS}
-                selected={answers.roofAreas}
-                onToggle={(v) => toggle('roofAreas', v)}
-              />
-            )}
-
-            {answers.project === 'Siding replacement' && (
-              <CheckGroup
-                legend="Exterior sections"
-                options={EXTERIOR_SECTIONS}
-                selected={answers.exteriorSections}
-                onToggle={(v) => toggle('exteriorSections', v)}
-              />
-            )}
-
-            {answers.project === 'Possible storm damage' && (
+            {answers.project === 'Roofing' && (
               <>
                 <RadioGroup
-                  legend="What happened"
-                  options={STORM_WHAT}
-                  value={answers.stormWhat}
-                  onPick={(v) => setAnswers((a) => ({ ...a, stormWhat: v }))}
+                  legend="Is it the whole roof, or one area?"
+                  options={ROOF_SCOPE}
+                  value={answers.roofScope}
+                  onPick={(v) => setAnswers((a) => ({ ...a, roofScope: v }))}
                 />
                 <RadioGroup
-                  legend="When"
-                  options={STORM_WHEN}
-                  value={answers.stormWhen}
-                  onPick={(v) => setAnswers((a) => ({ ...a, stormWhen: v }))}
+                  legend="What made you start looking at the roof?"
+                  options={ROOF_REASON}
+                  value={answers.roofReason}
+                  onPick={(v) => setAnswers((a) => ({ ...a, roofReason: v }))}
+                />
+                <RadioGroup
+                  legend="Does the house have skylights?"
+                  options={YES_NO_UNSURE}
+                  value={answers.skylights}
+                  onPick={(v) => setAnswers((a) => ({ ...a, skylights: v }))}
+                />
+                <RadioGroup
+                  legend="Does the house have solar panels?"
+                  options={YES_NO_UNSURE}
+                  value={answers.solarPanels}
+                  onPick={(v) => setAnswers((a) => ({ ...a, solarPanels: v }))}
                 />
               </>
             )}
 
-            {answers.project === 'Roof or siding repair' && (
+            {answers.project === 'Siding' && (
               <RadioGroup
-                legend="What you are seeing"
-                options={REPAIR_WHAT}
-                value={answers.repairWhat}
-                onPick={(v) => setAnswers((a) => ({ ...a, repairWhat: v }))}
+                legend="Is it the whole house, or one area?"
+                options={SIDING_SCOPE}
+                value={answers.sidingScope}
+                onPick={(v) => setAnswers((a) => ({ ...a, sidingScope: v }))}
               />
             )}
 
@@ -1051,20 +1039,21 @@ export default function ProjectPlannerClient() {
           <div>
             <HomeAttachment confirmed={confirmed} pano={pano} />
             <h2 className="pp-h2" tabIndex={-1} ref={headingRef}>
-              What matters most?
+              When would you like this done?
             </h2>
             <p className="pp-sub">
-              Rough answers are fine. This helps us understand your timing and what you value.
+              Rough answers are fine, and nothing here is a commitment. Pick
+              the closest and we will work around you.
             </p>
 
             <RadioGroup
-              legend="When are you thinking?"
+              legend="When would you like the work done?"
               options={TIMING}
               value={answers.timing}
               onPick={(v) => setAnswers((a) => ({ ...a, timing: v }))}
             />
             <CheckGroup
-              legend="What matters most"
+              legend="What matters most to you? Pick any that apply."
               options={PRIORITIES}
               selected={answers.priorities}
               onToggle={(v) => toggle('priorities', v)}
